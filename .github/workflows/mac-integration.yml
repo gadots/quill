@@ -31,7 +31,6 @@ jobs:
     timeout-minutes: 60
     env:
       QUILL: ${{ github.workspace }}/.build/release/quill
-      WORK: ${{ runner.temp }}/quill-it
       # Words the checks look for in transcripts. Plain, unambiguous English
       # so a correct transcription can't miss them.
       SPEECH_ME: "This is the microphone track. Please order seven pizzas for Thursday."
@@ -39,6 +38,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # The runner context isn't available in job-level env.
+      - name: Set work directory
+        run: echo "WORK=$RUNNER_TEMP/quill-it" >>"$GITHUB_ENV"
 
       - name: Show toolchain and machine
         run: |
