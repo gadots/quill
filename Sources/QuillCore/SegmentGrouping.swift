@@ -11,7 +11,7 @@ public enum SegmentGrouping {
     /// Hard cap so a run-on speaker still wraps.
     public static let defaultMaxWords = 60
 
-    /// Break on sentence-ending punctuation (parakeet v2 emits punctuation), a
+    /// Break on sentence-ending punctuation (both parakeet models emit it), a
     /// silence gap, or the length cap.
     public static func segments(
         from words: [TimedWord],
