@@ -174,7 +174,7 @@ jobs:
             [ -n "$S" ] && [ -f "$S/meta.json" ] && break
             sleep 0.5
           done
-          [ -n "$S" ] && [ -f "$S/meta.json" ] || { cat "$WORK/capture.err"; echo "::error::recording never started"; exit 1; }
+          [ -n "$S" ] && [ -f "$S/meta.json" ] || { "$GITHUB_WORKSPACE/.github/scripts/diagnose-stuck.sh" "$pid" "$R" "$WORK/capture"; echo "::error::recording never started"; exit 1; }
           echo "live meta.json:"; cat "$S/meta.json"
           jq -e '.status == "recording"' "$S/meta.json" >/dev/null || { echo "::error::meta.json not marked recording at start"; exit 1; }
           afplay "$WORK/fixtures/clicks.wav"
@@ -202,7 +202,7 @@ jobs:
             [ -n "$S" ] && [ -f "$S/meta.json" ] && break
             sleep 0.5
           done
-          [ -n "$S" ] && [ -f "$S/meta.json" ] || { cat "$WORK/crash.err"; echo "::error::recording never started"; exit 1; }
+          [ -n "$S" ] && [ -f "$S/meta.json" ] || { "$GITHUB_WORKSPACE/.github/scripts/diagnose-stuck.sh" "$pid" "$R" "$WORK/crash"; echo "::error::recording never started"; exit 1; }
           afplay "$WORK/fixtures/me.aiff"
           sleep 2
           kill -9 "$pid"

@@ -44,7 +44,11 @@ user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
 system_db="/Library/Application Support/com.apple.TCC/TCC.db"
 # The client TCC attributes capture to can be quill itself or the process
 # that launched it (the shell, the runner), so grant all of them.
-clients=("$QUILL_BIN" /bin/bash /bin/zsh /bin/sh /usr/local/opt/runner/provisioner/provisioner)
+# The image already grants the microphone to the runner's own agents; the
+# same list gets system-audio capture.
+clients=("$QUILL_BIN" /bin/bash /bin/zsh /bin/sh
+  /usr/local/opt/runner/provisioner/provisioner /usr/local/opt/runner/runprovisioner.sh
+  /opt/hca/hosted-compute-agent /opt/hca/start_hca.sh)
 for service in kTCCServiceMicrophone kTCCServiceAudioCapture; do
   for client in "${clients[@]}"; do
     for db in "$user_db" "$system_db"; do
