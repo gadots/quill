@@ -132,6 +132,11 @@ final class AppController {
             newSession.levels.onEvent = { event in
                 Task { @MainActor [weak self] in self?.handleSilence(event) }
             }
+            newSession.onStatus = { [weak self] status in self?.showCapture(status) }
+            newSession.onDegraded = { track in
+                let alert = Self.captureLostAlert(track)
+                notifyUser(title: alert.title, body: alert.body)
+            }
             try newSession.start()
             session = newSession
             let dir = newSession.dir
@@ -207,21 +212,59 @@ final class AppController {
     /// A track went silent while the other has sound, or came back (#6).
     /// The menu row stays while the alert stands; the notification fires once
     /// per silent stretch, because the user may not be looking at the menu.
+    /// A track whose capture is lost (#8) has its own row and notification,
+    /// which say more than "silent", so its silence alert stays out of the way.
     private func handleSilence(_ event: SilenceMonitor.Event) {
         guard let session else { return }
-        switch event {
-        case .silent(let track, _):
+        if case .silent(let track, _) = event, !session.status.degraded.contains(track) {
+            let alert = Self.silenceAlert(track, seconds: session.levels.alertSeconds)
+            notifyUser(title: alert.title, body: alert.body)
+        }
+        refreshSilence()
+    }
+
+    private func refreshSilence() {
+        guard let session else { return }
+        let standing = session.levels.alerting.subtracting(session.status.degraded)
+        if let track = standing.sorted().first {
             let alert = Self.silenceAlert(track, seconds: session.levels.alertSeconds)
             menuBar.showSilence(alert.menu, settingsURL: Problem.settingsPane(for: alert.check))
-            notifyUser(title: alert.title, body: alert.body)
-        case .resumed:
-            // The other track may still be alerting.
-            if let other = session.levels.alerting.sorted().first {
-                let alert = Self.silenceAlert(other, seconds: session.levels.alertSeconds)
-                menuBar.showSilence(alert.menu, settingsURL: Problem.settingsPane(for: alert.check))
-            } else {
-                menuBar.showSilence(nil)
+        } else {
+            menuBar.showSilence(nil)
+        }
+    }
+
+    /// A track is being restarted after a device change, or its restarts
+    /// failed (#8).
+    private func showCapture(_ status: RecordingSession.CaptureStatus) {
+        var lines: [String] = []
+        for track in CaptureTrack.allCases {
+            let name = track == .mic ? "microphone" : "system audio"
+            if status.degraded.contains(track) {
+                lines.append("Lost the \(name) — still trying to reconnect")
+            } else if status.recovering.contains(track) {
+                lines.append("Reconnecting the \(name) after a device change…")
             }
+        }
+        menuBar.showCapture(lines.isEmpty ? nil : lines.joined(separator: " · "))
+        refreshSilence()
+    }
+
+    /// The notification for a track whose restarts all failed.
+    static func captureLostAlert(_ track: CaptureTrack) -> (title: String, body: String) {
+        switch track {
+        case .mic:
+            return (
+                title: "quill — microphone lost",
+                body: "The microphone stopped after a device change and couldn't be restarted. "
+                    + "quill keeps trying; check the input device in Sound settings."
+            )
+        case .system:
+            return (
+                title: "quill — meeting audio lost",
+                body: "System audio stopped after a device change and couldn't be restarted. "
+                    + "quill keeps trying; your microphone is still recorded."
+            )
         }
     }
 

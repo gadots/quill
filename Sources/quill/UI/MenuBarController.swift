@@ -14,6 +14,8 @@ final class MenuBarController {
     private let silenceLabel: NSMenuItem
     private let silenceFix: NSMenuItem
     private var silenceSettingsURL: URL?
+    /// A track restarting after a device change, or lost (#8).
+    private let captureLabel: NSMenuItem
     private let transcriptionLabel: NSMenuItem
     private let toggleItem: NSMenuItem
     private let menu: NSMenu
@@ -40,6 +42,11 @@ final class MenuBarController {
         levelLabel.isEnabled = false
         levelLabel.isHidden = true
         menu.addItem(levelLabel)
+
+        captureLabel = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        captureLabel.isEnabled = false
+        captureLabel.isHidden = true
+        menu.addItem(captureLabel)
 
         silenceLabel = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         silenceLabel.isEnabled = false
@@ -105,6 +112,7 @@ final class MenuBarController {
         if !recording {
             levelLabel.isHidden = true
             showSilence(nil)
+            showCapture(nil)
             statusItem.button?.title = ""
             statusItem.button?.toolTip =
                 problems.isEmpty ? nil : problems.map(\.summary).joined(separator: "\n")
@@ -164,7 +172,7 @@ final class MenuBarController {
     /// times a second while recording. A dead track shows a dot, not a bar,
     /// so "quiet" and "nothing at all" look different at a glance.
     func updateLevels(mic: Float, system: Float) {
-        let warn = silenceLabel.isHidden ? "" : "⚠"
+        let warn = silenceLabel.isHidden && captureLabel.isHidden ? "" : "⚠"
         let title = " \(warn)\(LevelDisplay.glyph(peak: mic))\(LevelDisplay.glyph(peak: system))"
         statusItem.button?.attributedTitle = NSAttributedString(
             string: title,
@@ -182,6 +190,12 @@ final class MenuBarController {
         silenceLabel.isHidden = message == nil
         silenceSettingsURL = message == nil ? nil : settingsURL
         silenceFix.isHidden = silenceSettingsURL == nil
+    }
+
+    /// Show or clear the device-change row (#8).
+    func showCapture(_ message: String?) {
+        captureLabel.title = message.map { "⚠ \($0)" } ?? ""
+        captureLabel.isHidden = message == nil
     }
 
     private static func dbLabel(_ peak: Float) -> String {
