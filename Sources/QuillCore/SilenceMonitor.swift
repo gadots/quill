@@ -229,14 +229,16 @@ public struct SilenceMonitor: Sendable {
     }
 
     /// The `silent_stretches` value for meta.json: every track key present,
-    /// each with its stretches (often none).
+    /// each with its stretches (often none). Milliseconds as integers, like
+    /// `start_offset_ms`, because JSONSerialization writes a Double such as
+    /// 16.3 as 16.300000000000001.
     public static func metaValue(_ stretches: [Stretch]) -> [String: [[String: Any]]] {
         var result: [String: [[String: Any]]] = [:]
         for track in CaptureTrack.allCases { result[track.rawValue] = [] }
         for s in stretches {
             result[s.track.rawValue, default: []].append([
-                "start_seconds": s.startSeconds,
-                "end_seconds": s.endSeconds,
+                "start_ms": Int((s.startSeconds * 1000).rounded()),
+                "end_ms": Int((s.endSeconds * 1000).rounded()),
                 "alerted": s.alerted,
             ])
         }

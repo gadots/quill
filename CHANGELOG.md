@@ -14,8 +14,8 @@
   sound, quill shows a warning in the menu with a link to the Privacy pane that
   usually fixes it, and sends a notification. This catches a muted system track
   from a permission reset during the meeting instead of after it. (#6)
-- `meta.json` records `silent_stretches` per track (start, end, and whether the
-  user was alerted) and `silence_alert_seconds`. (#6)
+- `meta.json` records `silent_stretches` per track (`start_ms`, `end_ms`, and
+  whether the user was alerted) and `silence_alert_seconds`. (#6)
 
 ### Changed
 - **The default model is now Parakeet v3**, so meetings in Spanish and other

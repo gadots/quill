@@ -206,16 +206,17 @@ struct SilenceMonitorTests {
     @Test("meta.json gets both track keys, each a list of stretches")
     func metaValue() {
         let value = SilenceMonitor.metaValue([
-            SilenceMonitor.Stretch(track: .system, startSeconds: 0, endSeconds: 70, alerted: true),
+            SilenceMonitor.Stretch(track: .system, startSeconds: 0.2, endSeconds: 16.3, alerted: true),
         ])
         #expect(value["mic"]?.isEmpty == true)
         #expect(value["system"]?.count == 1)
         let stretch = value["system"]?.first
-        #expect(stretch?["start_seconds"] as? Double == 0)
-        #expect(stretch?["end_seconds"] as? Double == 70)
+        #expect(stretch?["start_ms"] as? Int == 200)
+        #expect(stretch?["end_ms"] as? Int == 16_300)
         #expect(stretch?["alerted"] as? Bool == true)
 
-        let data = try? JSONSerialization.data(withJSONObject: value)
-        #expect(data != nil)
+        let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+        let text = data.flatMap { String(data: $0, encoding: .utf8) }
+        #expect(text?.contains("\"end_ms\":16300") == true)
     }
 }
