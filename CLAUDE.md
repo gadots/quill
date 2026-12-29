@@ -61,6 +61,21 @@ crash or quit just retries on the next launch. `ParakeetEngine` sits behind the
 `TranscriptionEngine` protocol; adding an engine should not touch the
 coordinator.
 
+Before a track reaches the engine, the coordinator runs it through
+`AudioPreprocessor` (#7): 16 kHz mono Float32 in a temporary CAF, converted
+16 384 source frames at a time, with the channels averaged by `Downmix`
+(QuillCore) before `AVAudioConverter` changes only the rate. Two findings from
+FluidAudio 0.15's source drive this. Its file conversion asks the converter for
+mono without setting `downmix`, so stereo is reduced to the left channel, and a
+voice a call app pans right never reaches the model. And above 30 s it already
+converts to a memory-mapped temp file and transcribes in ~15 s windows with
+overlap and merging, so memory does not grow with the meeting; quill keeps
+that windowing and does not chunk on its own. If preprocessing fails, the track
+goes to the engine as recorded and `transcribe.log` says so. The temp file is
+in the system temporary folder, never the session folder, which may be synced.
+`quill selftest preprocess` reports levels, length and peak memory, and with
+`--compare` what FluidAudio's own conversion makes of the same file.
+
 The model is `transcription.model` (`TranscriptionModel` in QuillCore):
 `parakeet-v3` by default, `parakeet-v2` for English only. `ParakeetEngine` maps it
 to FluidAudio's `AsrModelVersion` and, for v3, sets `ASRConfig.melChunkContext =
@@ -128,7 +143,8 @@ drop the rule and verify on the `macos-15-intel` runner.
 
 `swift test` covers `QuillCore` only: segment grouping, transcript rendering and
 schema, session metadata parsing and recovery, config precedence and unknown
-keys, the alignment maths, and CAF repair after an interrupted write. That is real coverage of real logic, and it is
+keys, the alignment maths, CAF repair after an interrupted write, and the downmix
+and length arithmetic of the audio preprocessor. That is real coverage of real logic, and it is
 also the whole of the automated safety net.
 
 **It proves nothing about audio.** No test exercises `MicRecorder`,
@@ -189,12 +205,12 @@ is silent for >60 s while the other has signal. Small, immediately visible, and
 it is what automatically catches the silent-track failure that a TCC/cdhash
 change produces after every rebuild.
 
-**2 · P1-14 + A1 — preprocessing and Spanish.** An `AudioPreprocessor` producing
-16 kHz mono `[Float]` in chunks, feeding the engine with `TdtDecoderState` carried
-across them. Resolves two open unknowns: whether a 2-hour session loads entirely
-into memory, and whether the stereo system track is downmixed correctly rather
-than losing a channel. The model half is done (#4: `transcription.model`, v3 by
-default). A language setting is still open: FluidAudio's v3 takes an optional
+**2 · P1-14 + A1 — preprocessing and Spanish.** Done: #4 (`transcription.model`,
+v3 by default) and #7 (`AudioPreprocessor`, see the transcription path). Of the
+two open unknowns, memory turned out fine (FluidAudio already streams long files
+from disk) and the downmix did not: stereo was folded to its left channel. The
+original plan to carry `TdtDecoderState` across quill's own chunks was dropped,
+since it would replace FluidAudio's tested long-form windowing and merging. A language setting is still open: FluidAudio's v3 takes an optional
 `Language` hint, but it only filters tokens by script, so it does little for
 Spanish vs English, and v3 detects the language on its own.
 

@@ -14,7 +14,7 @@ struct SelfTest: ParsableCommand {
         commandName: "selftest",
         abstract: "Headless capture/transcription checks for CI.",
         shouldDisplay: false,
-        subcommands: [SelfTestRecord.self, SelfTestTranscribe.self, SelfTestAnalyze.self]
+        subcommands: [SelfTestRecord.self, SelfTestTranscribe.self, SelfTestAnalyze.self, SelfTestPreprocess.self]
     )
 }
 

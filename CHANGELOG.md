@@ -26,3 +26,10 @@
   (`parakeet-tdt-0.6b-v3-coreml` or `parakeet-tdt-0.6b-v2-coreml`). (#4)
 - An unknown `transcription.model` value stops transcription with a clear error
   in `transcribe.log`, `quill doctor` and the menu bar, instead of guessing. (#4)
+
+### Fixed
+- **Both channels of the system track are transcribed.** Stereo audio used to
+  reach the model as its left channel only, so a voice a call app put on the
+  right was lost. Each track is now converted to 16 kHz mono with its channels
+  averaged before transcription, a chunk at a time, so memory stays flat on
+  long meetings. `transcribe.log` shows the conversion for each track. (#7)
