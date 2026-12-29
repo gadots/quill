@@ -124,6 +124,11 @@ struct SelfTestAnalyze: ParsableCommand {
     @Option(name: .long, help: "Largest acceptable median mic↔system skew, in ms.")
     var maxSkewMs: Double = 50
 
+    /// The median alone hid #41: the skew grew through the session, and the
+    /// clicks near the end were the ones past the limit. Every click must hold.
+    @Option(name: .long, help: "Largest acceptable skew of any single click pair, in ms.")
+    var maxAbsSkewMs: Double = 50
+
     @Option(name: .long, help: "Fewest clicks that must pair across the tracks.")
     var minPairs: Int = 5
 
@@ -172,6 +177,12 @@ struct SelfTestAnalyze: ParsableCommand {
             if levels.isDigitallySilent { failures.append("\(track.file) is digitally silent") }
         }
         result["tracks"] = tracks
+        // What the recorders filled with silence (#41), straight from meta.json.
+        if let raw = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
+           let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] {
+            if let frames = json["dropout_frames"] { result["dropout_frames"] = frames }
+            if let count = json["dropout_count"] { result["dropout_count"] = count }
+        }
 
         if let mic = onsetsBySpeaker["me"], let system = onsetsBySpeaker["them"] {
             let deltas = SignalAnalysis.pairedDeltas(reference: system, other: mic, window: Self.pairWindow)
@@ -194,6 +205,9 @@ struct SelfTestAnalyze: ParsableCommand {
             }
             if let median, abs(median) > maxSkewMs {
                 failures.append("median skew \(Int(median.rounded())) ms exceeds ±\(Int(maxSkewMs)) ms")
+            }
+            if let worst = ms.map(abs).max(), worst > maxAbsSkewMs {
+                failures.append("a click pair is \(Int(worst.rounded())) ms apart, over ±\(Int(maxAbsSkewMs)) ms")
             }
         } else {
             failures.append("session lacks a mic or system track")
