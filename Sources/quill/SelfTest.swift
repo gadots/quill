@@ -143,15 +143,22 @@ struct SelfTestAnalyze: ParsableCommand {
 
         var result: [String: Any] = ["session": dir.lastPathComponent, "status": meta.status.rawValue]
         var onsetsBySpeaker: [String: [TimeInterval]] = [:]
+        // The same onsets placed with the start offset alone, without the
+        // measured-rate correction — so a report shows whether that
+        // correction helped or hurt.
+        var offsetOnlyBySpeaker: [String: [TimeInterval]] = [:]
         var tracks: [String: Any] = [:]
 
         for track in meta.tracks {
             let url = dir.appendingPathComponent(track.file)
             let (samples, rate) = try Self.readMono(url)
             let levels = SignalAnalysis.levels(samples)
-            let onsets = SignalAnalysis.onsets(samples, sampleRate: rate, minGap: Self.minClickGap)
-                .map { track.alignment.sessionTime($0) }
+            let raw = SignalAnalysis.onsets(samples, sampleRate: rate, minGap: Self.minClickGap)
+            let onsets = raw.map { track.alignment.sessionTime($0) }
             onsetsBySpeaker[track.speaker] = onsets
+            offsetOnlyBySpeaker[track.speaker] = raw.map {
+                TrackAlignment(offsetMs: track.offsetMs).sessionTime($0)
+            }
             tracks[track.file] = [
                 "seconds": Double(samples.count) / rate,
                 "sample_rate": rate,
@@ -174,6 +181,14 @@ struct SelfTestAnalyze: ParsableCommand {
             result["skew_ms"] = ms.map { $0.rounded() }
             result["median_skew_ms"] = median.map { $0.rounded() as Any } ?? NSNull()
             result["max_abs_skew_ms"] = ms.map(abs).max().map { $0.rounded() as Any } ?? NSNull()
+            if let micRaw = offsetOnlyBySpeaker["me"], let systemRaw = offsetOnlyBySpeaker["them"] {
+                let offsetOnly = SignalAnalysis.pairedDeltas(
+                    reference: systemRaw, other: micRaw, window: Self.pairWindow
+                ).map { $0 * 1000 }
+                result["skew_ms_offset_only"] = offsetOnly.map { $0.rounded() }
+                result["median_skew_ms_offset_only"] =
+                    SignalAnalysis.median(offsetOnly).map { $0.rounded() as Any } ?? NSNull()
+            }
             if ms.count < minPairs {
                 failures.append("only \(ms.count) clicks paired across tracks (need \(minPairs))")
             }
