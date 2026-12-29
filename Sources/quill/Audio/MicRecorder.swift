@@ -56,15 +56,32 @@ final class MicRecorder: @unchecked Sendable {
     var measuredSampleRate: Double? {
         clockLock.lock()
         defer { clockLock.unlock() }
-        guard let span = clock.span else { return nil }
-        return clock.measuredRate(elapsed: HostClock.seconds(from: span.first, to: span.last))
+        return clock.measuredRate
     }
 
-    private func observe(_ time: AVAudioTime?, frames: AVAudioFrameCount) {
-        let host = HostClock.hostTime(of: time)
+    /// Silence inserted where the input skipped audio (#41), and how many holes.
+    var dropouts: (frames: Int64, count: Int) {
         clockLock.lock()
-        clock.record(hostTime: host, frames: Int64(frames))
-        clockLock.unlock()
+        defer { clockLock.unlock() }
+        return (clock.gapFrames, clock.gapCount)
+    }
+
+    /// Record the buffer on the clock and return the frames of silence that
+    /// belong before it, if the input skipped audio.
+    private func observe(_ time: AVAudioTime?, frames: AVAudioFrameCount, rate: Double) -> Int64 {
+        let host = HostClock.hostTime(of: time)
+        let sample = HostClock.sampleTime(of: time, rate: rate)
+        clockLock.lock()
+        defer { clockLock.unlock() }
+        return clock.record(hostTime: host, sampleTime: sample, frames: Int64(frames))
+    }
+
+    /// Write the silence for a dropout ahead of the buffer that follows it, so
+    /// the file stays on the device's timeline.
+    private func fill(_ gap: Int64, format: AVAudioFormat, file: AVAudioFile) throws {
+        guard gap > 0 else { return }
+        try Silence.write(frames: gap, format: format, to: file)
+        Silence.log(track: "mic", frames: gap, rate: format.sampleRate)
     }
 
     // Liveness check state (voice-processing path only). Written from the tap
@@ -134,6 +151,9 @@ final class MicRecorder: @unchecked Sendable {
         }
 
         nominalSampleRate = monoFormat.sampleRate
+        clockLock.lock()
+        clock = TrackClock(nominalRate: monoFormat.sampleRate, secondsPerHostTick: HostClock.secondsPerTick)
+        clockLock.unlock()
         do {
             file = try AVAudioFile(
                 forWriting: url!,
@@ -182,7 +202,7 @@ final class MicRecorder: @unchecked Sendable {
         let checkFrames = Int(format.sampleRate)
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, when in
             guard let self, let file = self.file else { return }
-            self.observe(when, frames: buffer.frameLength)
+            let gap = self.observe(when, frames: buffer.frameLength, rate: format.sampleRate)
 
             if !self.livenessSettled {
                 let frames = Int(buffer.frameLength)
@@ -202,6 +222,7 @@ final class MicRecorder: @unchecked Sendable {
             }
 
             do {
+                try self.fill(gap, format: format, file: file)
                 try file.write(from: buffer)
             } catch {
                 FileHandle.standardError.write(Data("mic track write failed: \(error)\n".utf8))
@@ -221,13 +242,14 @@ final class MicRecorder: @unchecked Sendable {
         }
         input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, when in
             guard let self, let file = self.file else { return }
-            self.observe(when, frames: buffer.frameLength)
+            let gap = self.observe(when, frames: buffer.frameLength, rate: inputFormat.sampleRate)
             guard let mono = AVAudioPCMBuffer(
                 pcmFormat: monoFormat,
                 frameCapacity: buffer.frameCapacity
             ) else { return }
             do {
                 try converter.convert(to: mono, from: buffer)
+                try self.fill(gap, format: monoFormat, file: file)
                 try file.write(from: mono)
             } catch {
                 FileHandle.standardError.write(Data("mic track write failed: \(error)\n".utf8))

@@ -87,6 +87,11 @@ the other model; `doctor` reports it as a failure.
   receive the real stamp; use it. Per-track `measured_sample_rate` corrects the
   drift between the mic device's clock and the tap aggregate's, which accumulates
   over a long meeting.
+- **A dropout is filled, not skipped.** When a callback's device sample time
+  jumps past the frames already written (a missed IO cycle), `TrackClock`
+  returns the gap and the recorder writes that much silence first (#41). Without
+  it every later sample lands early, and the frame-count rate reads the loss as
+  clock drift. `TrackAlignment` refuses any measured drift over 0.1%.
 - **A live session must never be transcribed.** The coordinator tracks the
   recording session and a claimed-set; a scan must skip both.
 - **`run` never exits non-zero on a failed check.** The LaunchAgent uses
