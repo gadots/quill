@@ -1,5 +1,7 @@
 # quill
 
+[![ci](https://github.com/gadots/quill/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/gadots/quill/actions/workflows/ci.yml)
+
 A minimal, fully local macOS meeting recorder + transcriber. One menu-bar
 click records your mic and all system audio as two separate tracks; when you
 stop, quill transcribes both on-device and writes a speaker-tagged transcript.

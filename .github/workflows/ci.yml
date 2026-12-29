@@ -1,51 +1,299 @@
 name: ci
 
-# Pushes to a branch with an open PR used to start this twice (push and
-# pull_request), doubling the macOS jobs waiting for a hosted runner. PR
-# branches are covered by pull_request; master by push.
+# One macOS job per push: build, unit tests, then the integration checks on
+# the real binary (startup behaviour, crash recovery and transcription, and —
+# through a BlackHole loopback — capture on both tracks and their alignment).
+# One job instead of two halves the macOS runners each push asks GitHub for.
+#
+# Runner: macos-15-intel by default. GitHub's hosted macOS pools have been
+# short of machines since November 2026: over 28-29 Dec the arm64 pool picked
+# up 1 of 27 of our jobs and Intel about half, and on 29 Dec neither picked up
+# any for hours. A job GitHub drops without a runner is re-run by
+# ci-retry.yml, which also posts the result on the PR. A nightly run on
+# master, outside US and EU working hours, catches what PR runs couldn't.
+# arm64 stays available by hand. The macos-15 images retire in late 2027.
+#
+# The repository is public, so hosted macOS minutes are free.
+
 on:
   push:
     branches: [master]
+    paths-ignore: ["**.md", "LICENSE", ".issues/**"]
   pull_request:
+    paths-ignore: ["**.md", "LICENSE", ".issues/**"]
+  # 06:00 UTC, 03:00 in Buenos Aires: queues are shortest then.
+  schedule:
+    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       runner:
-        description: "Runner image. GitHub's macOS arm64 pool sometimes runs out of capacity; the Intel image is the fallback."
+        description: "Runner image. Intel is the default because the arm64 pool is usually out of capacity."
         type: choice
-        default: macos-15
-        options: [macos-15, macos-15-intel, macos-26]
+        default: macos-15-intel
+        options: [macos-15-intel, macos-15, macos-26]
 
-# The runner is part of the group so a manual Intel run doesn't cancel the
-# arm64 run of the same ref, and the other way round.
 concurrency:
-  group: ci-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
+  # The runner is part of the group so a manual arm64 run doesn't cancel the
+  # Intel run of the same ref, and the other way round.
+  group: ci-${{ github.ref }}-${{ inputs.runner || 'macos-15-intel' }}
   cancel-in-progress: true
 
 jobs:
-  build:
-    # quill targets macOS 15 and uses Core Audio process taps, so the build
-    # needs a macOS 15 runner — there is no cross-compilation story here.
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+  mac:
+    name: mac (build, unit tests, integration)
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 75
+    env:
+      QUILL: ${{ github.workspace }}/.build/release/quill
+      # Words the checks look for in transcripts. Plain, unambiguous English
+      # so a correct transcription can't miss them.
+      SPEECH_ME: "This is the microphone track. Please order seven pizzas for Thursday."
+      SPEECH_THEM: "This is the system track. The budget meeting moved to Wednesday afternoon."
+      SPEECH_ES: "La reunión de presupuesto se pasó al jueves a la tarde."
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show toolchain
+      # The runner context isn't available in job-level env.
+      - name: Set work directory
+        run: echo "WORK=$RUNNER_TEMP/quill-it" >>"$GITHUB_ENV"
+
+      - name: Show toolchain and machine
         run: |
+          sw_vers
+          uname -m
           xcodebuild -version
           swift --version
 
-      # Package.resolved is committed, so the cache key is exact: a hit means
-      # the same dependency revisions, not just the same manifest.
+      # Package.resolved is committed, so the key is exact: a hit means the
+      # same dependency revisions. The architecture is in the key so an Intel
+      # run never restores an arm64 build tree.
       - name: Cache SwiftPM
         uses: actions/cache@v4
         with:
           path: .build
-          key: spm-${{ runner.os }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: spm-${{ runner.os }}-
+          key: spm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: spm-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Build
-        run: swift build -v
+      - name: Build (debug)
+        id: build_debug
+        run: swift build
 
-      - name: Test
+      - name: Unit tests
+        id: unit
         run: swift test
+
+      # The Parakeet model is ~600 MB per version. Keyed on the dependency
+      # pins and the engine code, which is where the model version is chosen.
+      - name: Restore model cache
+        id: models
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Application Support/FluidAudio
+          key: fluidaudio-models-${{ hashFiles('Package.resolved', 'Sources/quill/Transcription/**') }}
+          restore-keys: fluidaudio-models-
+
+      - name: Build release binary
+        id: build
+        if: ${{ !cancelled() && steps.build_debug.outcome == 'success' }}
+        run: swift build -c release
+
+      - name: Prepare fixtures
+        id: fixtures
+        run: |
+          mkdir -p "$WORK/fixtures"
+          cd "$WORK/fixtures"
+          say -o me.aiff "$SPEECH_ME"
+          say -o them.aiff "$SPEECH_THEM"
+          afconvert -f caff -d aac -c 1 me.aiff me.caf
+          afconvert -f caff -d aac -c 1 them.aiff them.caf
+          python3 "$GITHUB_WORKSPACE/.github/scripts/make_clicks.py" clicks.wav
+          ls -l
+
+      - name: doctor (before audio setup)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: $QUILL doctor || true
+
+      # The LaunchAgent respawns on a non-zero exit, so `run` must never exit
+      # non-zero over a failed check. An uncreatable recordings root fails the
+      # folder check; quill must stay up and then quit 0 on SIGINT.
+      - name: "run: stays up and exits 0 when startup checks fail"
+        id: run_survives
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set +e
+          log="$WORK/run-failed-checks.log"
+          "$QUILL" run --out /System/quill-ci-unwritable >"$log" 2>&1 &
+          pid=$!
+          sleep 10
+          if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid"; echo "::error::quill run exited on its own (code $?)"; cat "$log"; exit 1
+          fi
+          kill -INT "$pid"
+          wait "$pid"; code=$?
+          cat "$log"
+          grep -q "startup checks failed" "$log" || { echo "::error::failed check was not reported"; exit 1; }
+          [ "$code" -eq 0 ] || { echo "::error::exit code $code after SIGINT, expected 0"; exit 1; }
+
+      # Three interrupted or damaged sessions, built from known speech: the
+      # daemon's launch-time scan must recover and transcribe all of them.
+      - name: "recovery: interrupted sessions are transcribed"
+        id: recovery
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          R="$WORK/recovery"
+          F="$WORK/fixtures"
+          a="$R/2026.01.01-0900" b="$R/2026.01.01-1000" c="$R/2026.01.01-1100"
+          mkdir -p "$a" "$b" "$c"
+          files='"files": {"mic": "mic.caf", "system": "system.caf"}'
+          # a: crashed mid-meeting — meta.json still says recording.
+          cp "$F/me.caf" "$a/mic.caf"; cp "$F/them.caf" "$a/system.caf"
+          echo "{\"status\": \"recording\", \"started\": \"2026-01-01T09:00:00Z\", $files}" >"$a/meta.json"
+          # b: died before meta.json was written — audio only.
+          cp "$F/me.caf" "$b/mic.caf"
+          # c: one track never got a buffer — an empty file.
+          cp "$F/me.caf" "$c/mic.caf"; : >"$c/system.caf"
+          echo "{\"status\": \"finished\", \"started\": \"2026-01-01T11:00:00Z\", $files}" >"$c/meta.json"
+
+          "$QUILL" selftest transcribe --root "$R"
+
+          fail=0
+          check() { if eval "$2"; then echo "✓ $1"; else echo "::error::$1"; fail=1; fi; }
+          for d in "$a" "$b" "$c"; do echo "--- $(basename "$d")"; cat "$d/transcribe.log"; cat "$d/transcript.md" || true; done
+          check "a: mic words transcribed as me"       "jq -r '.segments[]|select(.speaker==\"me\").text' '$a/transcript.json' | grep -qi pizzas"
+          check "a: system words transcribed as them"  "jq -r '.segments[]|select(.speaker==\"them\").text' '$a/transcript.json' | grep -qi budget"
+          check "a: logged as interrupted recovery"    "grep -q 'recovering an interrupted session' '$a/transcribe.log'"
+          check "b: recovered without meta.json"       "grep -q 'meta.json missing or unreadable' '$b/transcribe.log'"
+          check "b: transcribed"                       "jq -r '.segments[].text' '$b/transcript.json' | grep -qi thursday"
+          check "c: empty track skipped, not fatal"    "grep -q 'skipping system.caf' '$c/transcribe.log'"
+          check "c: other track still transcribed"     "jq -r '.segments[].text' '$c/transcript.json' | grep -qi pizzas"
+          exit $fail
+
+      # parakeet-v3 is the default model since #4. Spanish speech from macOS's
+      # own TTS must come back as Spanish words. Skipped with a warning if the
+      # runner image has no Spanish voice.
+      - name: "spanish: a Spanish session transcribes with the default model"
+        id: spanish
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          voice=$(say -v '?' | awk '$2 ~ /^es_/ {print $1; exit}')
+          if [ -z "$voice" ]; then echo "::warning::no Spanish voice on this image; skipped"; exit 0; fi
+          echo "voice: $voice"
+          d="$WORK/spanish/2026.01.02-0900"; mkdir -p "$d"
+          say -v "$voice" -o "$WORK/fixtures/es.aiff" "$SPEECH_ES"
+          afconvert -f caff -d aac -c 1 "$WORK/fixtures/es.aiff" "$d/mic.caf"
+          "$QUILL" selftest transcribe --root "$WORK/spanish"
+          cat "$d/transcribe.log"; cat "$d/transcript.md"
+          jq -r '.model' "$d/transcript.json"
+          jq -r '.segments[].text' "$d/transcript.json" | grep -qi presupuesto \
+            || { echo "::error::Spanish speech was not transcribed as Spanish"; exit 1; }
+
+      - name: Save model cache
+        if: ${{ always() && steps.models.outputs.cache-hit != 'true' && (steps.recovery.outcome == 'success' || steps.spanish.outcome == 'success') }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Application Support/FluidAudio
+          key: fluidaudio-models-${{ hashFiles('Package.resolved', 'Sources/quill/Transcription/**') }}
+
+      - name: Set up BlackHole loopback and TCC consent
+        id: loopback
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: .github/scripts/setup-loopback.sh "$QUILL"
+
+      - name: doctor (after audio setup)
+        if: ${{ !cancelled() && steps.loopback.outcome == 'success' }}
+        run: $QUILL doctor || true
+
+      # Clicks played to the output land on the system track (via the tap) and
+      # on the mic track (via the loopback). After the meta.json offsets and
+      # rate scales are applied, they must coincide within ±50 ms.
+      - name: "capture: both tracks record, meta.json lifecycle, clicks aligned ±50 ms"
+        id: alignment
+        if: ${{ !cancelled() && steps.loopback.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          R="$WORK/capture"; mkdir -p "$R"
+          "$QUILL" selftest record --root "$R" --seconds 22 >"$WORK/capture.out" 2>"$WORK/capture.err" &
+          pid=$!
+          S=""
+          for _ in $(seq 1 40); do
+            S=$(head -n1 "$WORK/capture.out" 2>/dev/null || true)
+            [ -n "$S" ] && [ -f "$S/meta.json" ] && break
+            sleep 0.5
+          done
+          [ -n "$S" ] && [ -f "$S/meta.json" ] || { "$GITHUB_WORKSPACE/.github/scripts/diagnose-stuck.sh" "$pid" "$R" "$WORK/capture"; echo "::error::recording never started"; exit 1; }
+          echo "live meta.json:"; cat "$S/meta.json"
+          jq -e '.status == "recording"' "$S/meta.json" >/dev/null || { echo "::error::meta.json not marked recording at start"; exit 1; }
+          afplay "$WORK/fixtures/clicks.wav"
+          wait "$pid"
+          cat "$WORK/capture.err"
+          echo "final meta.json:"; cat "$S/meta.json"
+          jq -e '.status == "finished"' "$S/meta.json" >/dev/null || { echo "::error::meta.json not marked finished at stop"; exit 1; }
+          jq -e '.measured_sample_rate.mic and .measured_sample_rate.system' "$S/meta.json" >/dev/null \
+            || echo "::warning::measured sample rate missing for a track"
+          "$QUILL" selftest analyze --session "$S" --report "$WORK/alignment.json"
+
+      # kill -9 mid-recording: what was written must still be readable, the
+      # session must still be marked recording, and the launch-time scan must
+      # recover and transcribe it.
+      - name: "crash: kill -9 mid-recording, then recover and transcribe"
+        id: crash
+        if: ${{ !cancelled() && steps.loopback.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          R="$WORK/crash"; mkdir -p "$R"
+          "$QUILL" selftest record --root "$R" --seconds 300 >"$WORK/crash.out" 2>"$WORK/crash.err" &
+          pid=$!
+          S=""
+          for _ in $(seq 1 40); do
+            S=$(head -n1 "$WORK/crash.out" 2>/dev/null || true)
+            [ -n "$S" ] && [ -f "$S/meta.json" ] && break
+            sleep 0.5
+          done
+          [ -n "$S" ] && [ -f "$S/meta.json" ] || { "$GITHUB_WORKSPACE/.github/scripts/diagnose-stuck.sh" "$pid" "$R" "$WORK/crash"; echo "::error::recording never started"; exit 1; }
+          afplay "$WORK/fixtures/me.aiff"
+          sleep 2
+          kill -9 "$pid"
+          wait "$pid" 2>/dev/null || true
+          cat "$WORK/crash.err"
+          ls -l "$S"
+          jq -e '.status == "recording"' "$S/meta.json" >/dev/null || { echo "::error::killed session is not marked recording"; exit 1; }
+
+          "$QUILL" selftest transcribe --root "$R"
+          cat "$S/transcribe.log"; cat "$S/transcript.md"
+          grep -q 'recovering an interrupted session' "$S/transcribe.log" || { echo "::error::not treated as interrupted"; exit 1; }
+          jq -r '.segments[].text' "$S/transcript.json" | grep -qi pizzas \
+            || { echo "::error::speech played before the kill is missing from the transcript"; exit 1; }
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Quill on a hosted Mac ($(uname -m))"
+            echo
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| Build and unit tests | ${{ steps.unit.outcome }} |"
+            echo "| Build (release) | ${{ steps.build.outcome }} |"
+            echo "| \`run\` survives failed startup checks, exits 0 | ${{ steps.run_survives.outcome }} |"
+            echo "| Interrupted sessions recovered and transcribed | ${{ steps.recovery.outcome }} |"
+            echo "| Spanish transcribed with the default model (parakeet-v3) | ${{ steps.spanish.outcome }} |"
+            echo "| BlackHole loopback + TCC consent | ${{ steps.loopback.outcome }} |"
+            echo "| Capture on both tracks, meta.json lifecycle, alignment ±50 ms | ${{ steps.alignment.outcome }} |"
+            echo "| kill -9 mid-recording recovered | ${{ steps.crash.outcome }} |"
+            if [ -f "$WORK/alignment.json" ]; then
+              echo
+              echo "### Alignment report"
+              echo '```json'
+              cat "$WORK/alignment.json"
+              echo '```'
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sessions and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quill-integration-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/quill-it
+            !${{ runner.temp }}/quill-it/fixtures/*.aiff
+          if-no-files-found: ignore

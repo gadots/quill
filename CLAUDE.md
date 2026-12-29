@@ -18,7 +18,7 @@ swift test                  # QuillCore only — see below
 ```
 
 Requires macOS 15+ and Xcode 16+ (`swift-tools-version:6.0`, Swift 6 language
-mode). CI runs `swift build` + `swift test` on a `macos-15` runner
+mode). CI runs `swift build` + `swift test` and the integration checks on a `macos-15-intel` runner
 (`.github/workflows/ci.yml`).
 
 **Under Swift 6, `Error` implies `Sendable`.** Every associated value in a thrown
@@ -134,8 +134,10 @@ from an environment without a Mac (or without a Swift toolchain at all), CI is
 your only compiler: land changes in small commits and let each one go green
 before building on it.
 
-`.github/workflows/mac-integration.yml` closes part of that gap on a hosted
-`macos-15` runner. It drives the real binary through the hidden `quill selftest`
+`.github/workflows/ci.yml` closes part of that gap on a hosted Mac
+(`macos-15-intel` by default; arm64 is rarely available, and
+`ci-retry.yml` re-runs a job GitHub drops without a runner and posts the
+result as a sticky PR comment). It drives the real binary through the hidden `quill selftest`
 commands (`Sources/quill/SelfTest.swift`: `record`, `transcribe`, `analyze`):
 `run` surviving failed startup checks, recovery and transcription of interrupted
 sessions, and — through a BlackHole loopback set as default input and output —
