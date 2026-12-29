@@ -30,7 +30,7 @@ struct TranscriptionModelTests {
     }
 
     @Test("v2 is refused on Intel with an error that names it, the reason and the fix (#40)")
-    func v2RefusedOnIntel() {
+    func v2RefusedOnIntel() throws {
         let c = parse(#"{"transcription": {"model": "parakeet-v2"}}"#)
         let reason = TranscriptionModel.parakeetV2.unsupportedReason(on: .intel)
         #expect(reason != nil)
