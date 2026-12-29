@@ -1,9 +1,13 @@
 name: ci
 
+# Pushes to a branch with an open PR used to start this twice (push and
+# pull_request), doubling the macOS jobs waiting for a hosted runner. PR
+# branches are covered by pull_request; master by push.
 on:
   push:
-    branches: ["**"]
+    branches: [master]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

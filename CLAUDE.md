@@ -108,6 +108,17 @@ from an environment without a Mac (or without a Swift toolchain at all), CI is
 your only compiler: land changes in small commits and let each one go green
 before building on it.
 
+`.github/workflows/mac-integration.yml` closes part of that gap on a hosted
+`macos-15` runner. It drives the real binary through the hidden `quill selftest`
+commands (`Sources/quill/SelfTest.swift`: `record`, `transcribe`, `analyze`):
+`run` surviving failed startup checks, recovery and transcription of interrupted
+sessions, and — through a BlackHole loopback set as default input and output —
+capture on both tracks, the `meta.json` lifecycle, click alignment within ±50 ms
+and `kill -9` recovery. The onset and level maths is in `QuillCore`
+(`SignalAnalysis`) and unit-tested. What a VM can't show stays manual: real
+microphones and speakers, TCC prompts and a denied mic, acoustic echo, and
+device switching.
+
 Highest-risk unexercised code, in order:
 
 1. `UI/MenuBarController.swift` → `showProblems` — computes insertion indices into
