@@ -1,0 +1,21 @@
+{
+  "$schema": "https://gadots.github.io/schema/project.schema.json",
+  "name": "Quill",
+  "category": {
+    "en": "Mac app",
+    "es": "App para Mac"
+  },
+  "tagline": {
+    "en": "Your meetings never leave your Mac. Records and transcribes on your own machine: no cloud, no bots, nothing shared.",
+    "es": "Tus reuniones nunca salen de tu Mac. Graba y transcribe en tu propia máquina: sin nube, sin bots, sin compartir nada."
+  },
+  "status": "coming-soon",
+  "icon": ".github/hub/icon.webp",
+  "color": "#2b3768",
+  "screenshot": ".github/hub/screenshot.webp",
+  "highlights": [
+    "Self-hosted",
+    "No cloud",
+    "Open source"
+  ]
+}
