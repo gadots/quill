@@ -10,9 +10,12 @@ set -euo pipefail
 RUN_ID="$1"
 DRY_RUN="${2:-}"
 REPO="$GITHUB_REPOSITORY"
-# Each attempt waits up to ~15 min for a runner before GitHub drops it, so
-# four attempts give a job about an hour to find a Mac.
-MAX_ATTEMPTS=4
+# Each attempt waits up to ~15 min for a runner before GitHub drops it.
+# GitHub's macOS pools (Intel included) have been short since November 2026,
+# so space the attempts out: six attempts ten minutes apart give a job
+# about two and a half hours to find a Mac.
+MAX_ATTEMPTS=6
+RETRY_DELAY_SECONDS=600
 MARKER="<!-- quill-ci-status -->"
 
 act() {
@@ -100,7 +103,8 @@ while true; do
   short=${sha:0:7}
   if [ "$dropped" = 1 ] && [ "$attempt" -lt "$MAX_ATTEMPTS" ]; then
     post "⏳ **No Mac was free** for \`$short\` (attempt $attempt of $MAX_ATTEMPTS). Re-running automatically."
-    if [ "$DRY_RUN" = "--dry-run" ]; then echo "[dry-run] would re-run and wait"; exit 0; fi
+    if [ "$DRY_RUN" = "--dry-run" ]; then echo "[dry-run] would wait, re-run and wait"; exit 0; fi
+    sleep "$RETRY_DELAY_SECONDS"
     gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs" --silent
     for _ in $(seq 1 60); do
       sleep 60

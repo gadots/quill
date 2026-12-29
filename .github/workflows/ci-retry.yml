@@ -38,9 +38,9 @@ concurrency:
 jobs:
   retry-and-report:
     runs-on: ubuntu-latest
-    # Up to three re-runs, each waiting up to ~15 min for a Mac and up to an
-    # hour and a quarter to finish.
-    timeout-minutes: 300
+    # Up to five re-runs, ten minutes apart, each waiting up to ~15 min for a
+    # Mac and up to an hour and a quarter to finish.
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
         with:
