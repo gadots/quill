@@ -78,7 +78,9 @@ enum DoctorReport {
     }
 
     /// Never discover a missing model after an important meeting: report
-    /// whether the parakeet models are already in FluidAudio's cache.
+    /// which model is configured and whether it is already in FluidAudio's
+    /// cache. Only the configured one is checked — the other model is never
+    /// downloaded, so its absence is not a problem.
     static func checkTranscription() -> Check {
         guard Config.transcriptionEnabled() else {
             return Check(
@@ -87,13 +89,25 @@ enum DoctorReport {
                 remediation: nil
             )
         }
-        let cache = AsrModels.defaultCacheDirectory(for: .v2)
-        if AsrModels.modelsExist(at: cache, version: .v2) {
-            return Check(name: "transcription", status: .ok, remediation: nil)
+        let model: TranscriptionModel
+        do {
+            model = try Config.transcriptionModel()
+        } catch {
+            return Check(
+                name: "transcription",
+                status: .fail("\(error)"),
+                remediation: "fix transcription.model in \(Config.path.path), or remove it to use \"\(TranscriptionModel.default.rawValue)\""
+            )
+        }
+        let name = "transcription (\(model.rawValue), \(model.languages))"
+        let version = ParakeetEngine.version(for: model)
+        let cache = AsrModels.defaultCacheDirectory(for: version)
+        if AsrModels.modelsExist(at: cache, version: version) {
+            return Check(name: name, status: .ok, remediation: nil)
         }
         return Check(
-            name: "transcription",
-            status: .warn("parakeet models not downloaded (~600 MB)"),
+            name: name,
+            status: .warn("\(model.identifier) not downloaded yet (~600 MB)"),
             remediation: "downloads automatically on first transcription — record a short test session while online"
         )
     }

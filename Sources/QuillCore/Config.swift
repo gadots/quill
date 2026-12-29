@@ -4,7 +4,7 @@ import Foundation
 ///
 ///     {
 ///       "recordings_dir": "~/Recordings",
-///       "transcription": { "enabled": true, "engine": "parakeet" },
+///       "transcription": { "enabled": true, "engine": "parakeet", "model": "parakeet-v3" },
 ///       "mic_voice_processing": true,
 ///       "on_stop": "my-hook"
 ///     }
@@ -44,6 +44,18 @@ public enum Config {
         store.current().transcription?.engine ?? "parakeet"
     }
 
+    /// Which Parakeet model transcribes. Default `parakeet-v3` (multilingual);
+    /// `parakeet-v2` is English only.
+    ///
+    /// Throws on a value that isn't a known model instead of falling back to
+    /// the default: a typo in "parakeet-v2" would otherwise quietly download
+    /// the other ~600 MB model and transcribe with it. The session stays
+    /// untranscribed (and is retried) until the config is fixed, and `quill
+    /// doctor` names the bad value.
+    public static func transcriptionModel() throws -> TranscriptionModel {
+        try store.current().transcription?.resolvedModel() ?? .default
+    }
+
     /// Apple voice processing (acoustic echo cancellation) on the mic, so
     /// speaker playback doesn't bleed into the mic track and get transcribed
     /// as "me". Default off — the live voice unit ducks all other playback,
@@ -73,8 +85,20 @@ struct QuillConfig: Codable, Sendable, Equatable {
     struct Transcription: Codable, Sendable, Equatable {
         var enabled: Bool?
         var engine: String?
+        /// Kept as the string that was written, so an unknown value doesn't
+        /// fail decoding and take recordings_dir and the rest of the file
+        /// down with it. `resolvedModel()` is the typed view, and rejects it.
+        var model: String?
 
-        static let knownKeys: Set<String> = ["enabled", "engine"]
+        static let knownKeys: Set<String> = ["enabled", "engine", "model"]
+
+        func resolvedModel() throws -> TranscriptionModel {
+            guard let model else { return .default }
+            guard let known = TranscriptionModel(rawValue: model) else {
+                throw ConfigError.unknownTranscriptionModel(model)
+            }
+            return known
+        }
     }
 
     var recordings_dir: String?
@@ -142,6 +166,11 @@ final class ConfigStore: @unchecked Sendable {
             return .empty
         }
         reportUnknownKeys(in: data, source: source)
+        do {
+            _ = try config.transcription?.resolvedModel()
+        } catch {
+            warn("\(source): \(error) — transcription won't run until this is fixed")
+        }
         return config
     }
 
