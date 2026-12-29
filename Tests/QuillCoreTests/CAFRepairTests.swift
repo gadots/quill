@@ -29,20 +29,27 @@ struct CAFRepairTests {
         audio: [UInt8],
         trailer: [UInt8] = []
     ) -> [UInt8] {
-        let bytesPerFrame = format == "lpcm" ? 2 * channels : 0
-        let desc = be64(Int64(bitPattern: 48_000.0.bitPattern))
-            + Array(format.utf8)
-            + be32(2) // little-endian flag; irrelevant to repair
-            + be32(bytesPerFrame)
-            + be32(format == "lpcm" ? 1 : 1024)
-            + be32(channels)
-            + be32(format == "lpcm" ? 16 : 0)
-        let data = be32(0) + audio // edit count, then samples
-        return Array("caff".utf8) + [0, 1, 0, 0]
-            + chunk("desc", size: 32, desc)
-            + chunk("free", size: 16, [UInt8](repeating: 0, count: 16))
-            + chunk("data", size: declaredSize ?? Int64(data.count), data)
-            + trailer
+        let lpcm = format == "lpcm"
+        // Built step by step: one long `+` chain of array literals can exceed
+        // the type checker's time limit.
+        var desc: [UInt8] = be64(Int64(bitPattern: 48_000.0.bitPattern))
+        desc += Array(format.utf8)
+        desc += be32(2) // little-endian flag; irrelevant to repair
+        desc += be32(lpcm ? 2 * channels : 0) // bytes per packet
+        desc += be32(lpcm ? 1 : 1024) // frames per packet
+        desc += be32(channels)
+        desc += be32(lpcm ? 16 : 0)
+
+        var data: [UInt8] = be32(0) // edit count
+        data += audio
+
+        var file: [UInt8] = Array("caff".utf8)
+        file += [0, 1, 0, 0]
+        file += chunk("desc", size: 32, desc)
+        file += chunk("free", size: 16, [UInt8](repeating: 0, count: 16))
+        file += chunk("data", size: declaredSize ?? Int64(data.count), data)
+        file += trailer
+        return file
     }
 
     /// Offset of the data chunk's size field in the layout above.
