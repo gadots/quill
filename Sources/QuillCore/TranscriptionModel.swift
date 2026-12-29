@@ -18,7 +18,7 @@ public enum TranscriptionModel: String, CaseIterable, Sendable {
     /// v3, because most of the meetings quill records are not in English and
     /// v2 turns any other language into confident English-sounding nonsense.
     /// Picking v2 is the deliberate choice, not the other way round.
-    public static let `default`: TranscriptionModel = .parakeetV3
+    public static let `default`: TranscriptionModel = .parakeetV2 // DIAG #40 proof, not for merge
 
     /// The exact weights, recorded as transcript.json provenance: the Core ML
     /// repo FluidAudio downloads, so a transcript says which model wrote it.
