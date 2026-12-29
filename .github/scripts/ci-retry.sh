@@ -58,12 +58,19 @@ evaluate() {
   if [ -z "$pr" ] && [ "$branch" != "master" ]; then
     pr=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$branch" --jq '.[0].number // empty')
   fi
+  # A run started by hand (workflow_dispatch) was asked for on purpose, often
+  # with inputs the PR run didn't have (e.g. long_session), so it is always
+  # retried, whatever state its PR is in, and never stood in for by another
+  # run's pass.
+  manual=0
+  [ "$event" = "workflow_dispatch" ] && manual=1
+
   # A merged or closed PR needs no more runs or comments.
-  if [ -n "$pr" ] && [ "$(gh api "repos/$REPO/pulls/$pr" --jq '.state')" != "open" ]; then
+  if [ "$manual" = 0 ] && [ -n "$pr" ] && [ "$(gh api "repos/$REPO/pulls/$pr" --jq '.state')" != "open" ]; then
     echo "PR #$pr is no longer open; nothing to do"
     if [ "$DRY_RUN" != "--dry-run" ]; then exit 0; fi
   fi
-  if [ -z "$pr" ] && [ "$branch" != "master" ]; then
+  if [ "$manual" = 0 ] && [ -z "$pr" ] && [ "$branch" != "master" ]; then
     echo "no open PR for $branch; nothing to do"
     if [ "$DRY_RUN" != "--dry-run" ]; then exit 0; fi
   fi
@@ -73,7 +80,7 @@ evaluate() {
   # don't re-run a dropped duplicate, and don't overwrite the pass.
   passed=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&status=success&per_page=50" \
     --jq "[.workflow_runs[] | select(.name == \"ci\" and .id != $RUN_ID)][0].html_url // empty")
-  if [ -n "$passed" ] && [ "$conclusion" != "success" ]; then
+  if [ "$manual" = 0 ] && [ -n "$passed" ] && [ "$conclusion" != "success" ]; then
     echo "another ci run already passed on ${sha:0:7}: $passed"
     url="$passed"
     conclusion=success
@@ -82,7 +89,7 @@ evaluate() {
 
   # Only retry or report on the commit that is still the head: an older run
   # finishing late must not overwrite the status of a newer one.
-  if [ -n "$pr" ]; then
+  if [ -n "$pr" ] && [ "$manual" = 0 ]; then
     current=$(gh api "repos/$REPO/pulls/$pr" --jq '.head.sha')
   else
     current=$(gh api "repos/$REPO/branches/$branch" --jq '.commit.sha' 2>/dev/null || echo "$sha")
