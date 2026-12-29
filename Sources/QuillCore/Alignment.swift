@@ -11,17 +11,69 @@ import Foundation
 /// timebase, which is the caller's job. That keeps this type portable and
 /// testable.
 public struct TrackClock: Sendable, Equatable {
+    /// A hole in the device's sample timeline shorter than this is rounding
+    /// in the stamps, not lost audio.
+    public static let minGapFrames: Int64 = 2
+    /// A jump longer than this is a device restart or a sample clock reset,
+    /// not a dropout. Filling it would pad the track with minutes of silence
+    /// on the strength of one bad stamp.
+    public static let maxGapSeconds: Double = 10
+    /// A real dropout also shows up on the host clock. Accept a sample-time
+    /// gap only when the host stamps account for at least this share of it, so
+    /// a sample time counted in another rate domain never inserts silence.
+    public static let minHostAgreement: Double = 0.5
+
+    public let nominalRate: Double
+    public let secondsPerHostTick: Double
+
     public private(set) var firstHostTime: UInt64?
     public private(set) var lastHostTime: UInt64 = 0
     /// Frames delivered strictly *before* `lastHostTime`. A buffer's stamp
     /// marks its first sample, so pairing it with the running total would
     /// count one buffer's worth of frames that hadn't elapsed yet.
     public private(set) var framesBeforeLastHostTime: Int64 = 0
+    /// Frames on the track's timeline: audio delivered plus the silence
+    /// inserted for dropouts.
     public private(set) var framesWritten: Int64 = 0
+    /// Silence inserted where the device skipped audio, and how many holes.
+    public private(set) var gapFrames: Int64 = 0
+    public private(set) var gapCount: Int = 0
 
-    public init() {}
+    /// Device sample time at which the next buffer should start, and the host
+    /// stamp and length of the previous buffer, for the host cross-check.
+    private var nextSampleTime: Double?
+    private var previousHostTime: UInt64?
+    private var previousFrames: Int64 = 0
 
-    public mutating func record(hostTime: UInt64, frames: Int64) {
+    /// - Parameters:
+    ///   - nominalRate: the rate the track's file is written at.
+    ///   - secondsPerHostTick: the host clock's timebase (1 ns on Intel,
+    ///     125/3 ns on Apple silicon). Only used to cross-check gaps.
+    public init(nominalRate: Double = 48_000, secondsPerHostTick: Double = 1e-9) {
+        self.nominalRate = nominalRate
+        self.secondsPerHostTick = secondsPerHostTick
+    }
+
+    /// Record one buffer. Returns the frames of silence to write *before* it,
+    /// so the file stays on the device's timeline when the device dropped
+    /// audio.
+    ///
+    /// This is the bug #41 found: on GitHub's macOS VMs the tap's IO proc
+    /// misses cycles, and each miss used to vanish from the file. The clicks
+    /// after a hole landed 17-63 ms early, and since the rate below was
+    /// frames ÷ elapsed, the missing frames read as a clock running 0.3-0.6%
+    /// slow, a "drift" that the transcript merge then stretched across the
+    /// whole track. A dropout is a step, not a slope; only filling it puts the
+    /// later audio back where it happened.
+    @discardableResult
+    public mutating func record(hostTime: UInt64, sampleTime: Double? = nil, frames: Int64) -> Int64 {
+        let gap = gapBefore(hostTime: hostTime, sampleTime: sampleTime)
+        if gap > 0 {
+            gapFrames += gap
+            gapCount += 1
+            framesWritten += gap
+        }
+
         if firstHostTime == nil {
             firstHostTime = hostTime
         } else if hostTime > lastHostTime {
@@ -29,6 +81,33 @@ public struct TrackClock: Sendable, Equatable {
             framesBeforeLastHostTime = framesWritten
         }
         framesWritten += frames
+
+        if let sampleTime {
+            nextSampleTime = sampleTime + Double(frames)
+        } else if let expected = nextSampleTime {
+            nextSampleTime = expected + Double(frames)
+        }
+        previousHostTime = hostTime
+        previousFrames = frames
+        return gap
+    }
+
+    private func gapBefore(hostTime: UInt64, sampleTime: Double?) -> Int64 {
+        guard let sampleTime, sampleTime.isFinite,
+              let expected = nextSampleTime,
+              let previousHostTime, hostTime > previousHostTime,
+              nominalRate > 0
+        else { return 0 }
+
+        let missing = (sampleTime - expected).rounded()
+        guard missing >= Double(Self.minGapFrames),
+              missing <= Self.maxGapSeconds * nominalRate
+        else { return 0 }
+
+        let hostElapsed = Double(hostTime - previousHostTime) * secondsPerHostTick
+        let hostGap = hostElapsed - Double(previousFrames) / nominalRate
+        guard hostGap >= Self.minHostAgreement * missing / nominalRate else { return 0 }
+        return Int64(missing)
     }
 
     /// Host-tick span between the first and last observation, if there are two.
@@ -39,10 +118,17 @@ public struct TrackClock: Sendable, Equatable {
 
     /// Frames per second this device actually delivered, given the wall-clock
     /// seconds the caller measured across `span`. Nil when too little has been
-    /// observed to say anything.
+    /// observed to say anything. Dropouts count as elapsed frames: they were
+    /// filled with silence, so what's left is the device clock's own rate.
     public func measuredRate(elapsed: TimeInterval) -> Double? {
         guard framesBeforeLastHostTime > 0, elapsed > 0 else { return nil }
         return Double(framesBeforeLastHostTime) / elapsed
+    }
+
+    /// `measuredRate` with the span converted by this clock's own timebase.
+    public var measuredRate: Double? {
+        guard let span else { return nil }
+        return measuredRate(elapsed: Double(span.last - span.first) * secondsPerHostTick)
     }
 }
 
@@ -80,11 +166,17 @@ public struct TrackAlignment: Sendable, Equatable {
     public static func rateScale(nominal: Double, measured: Double?) -> Double {
         guard let measured, nominal > 0, measured > 0 else { return 1 }
         let scale = nominal / measured
-        // A wildly off ratio means the measurement is wrong, not that the
-        // crystal is: refuse to stretch the transcript on bad data.
-        guard isUsable(scale), abs(scale - 1) < 0.05 else { return 1 }
+        // A ratio further off than any real crystal means the measurement is
+        // wrong: refuse to stretch the transcript on bad data.
+        guard isUsable(scale), abs(scale - 1) <= maxPlausibleDrift else { return 1 }
         return scale
     }
+
+    /// Audio crystals are specified within ~±50-100 ppm, so two devices
+    /// disagree by a few hundred ppm at worst. 0.1% leaves headroom for that
+    /// and still refuses what #41 saw: 0.3-0.6% read off a VM whose tap was
+    /// dropping buffers, which would have added 13-22 s of skew per hour.
+    public static let maxPlausibleDrift = 0.001
 
     private static func isUsable(_ scale: Double) -> Bool {
         scale.isFinite && scale > 0

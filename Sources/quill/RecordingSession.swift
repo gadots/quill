@@ -75,6 +75,10 @@ final class RecordingSession {
         if let rate = system.measuredSampleRate { measured["system"] = rate }
         if !nominal.isEmpty { meta["nominal_sample_rate"] = nominal }
         if !measured.isEmpty { meta["measured_sample_rate"] = measured }
+        // Audio the devices skipped, already filled with silence in the files
+        // (#41). Recorded so a gap in a transcript can be traced to capture.
+        meta["dropout_frames"] = ["mic": mic.dropouts.frames, "system": system.dropouts.frames]
+        meta["dropout_count"] = ["mic": mic.dropouts.count, "system": system.dropouts.count]
 
         writeMeta(meta)
     }

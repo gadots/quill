@@ -55,8 +55,14 @@ final class SystemAudioRecorder {
     var measuredSampleRate: Double? {
         clockLock.lock()
         defer { clockLock.unlock() }
-        guard let span = clock.span else { return nil }
-        return clock.measuredRate(elapsed: HostClock.seconds(from: span.first, to: span.last))
+        return clock.measuredRate
+    }
+
+    /// Silence inserted where the tap skipped audio (#41), and how many holes.
+    var dropouts: (frames: Int64, count: Int) {
+        clockLock.lock()
+        defer { clockLock.unlock() }
+        return (clock.gapFrames, clock.gapCount)
     }
 
     /// Start capturing system audio, encoding AAC into `url` (use a .caf
@@ -78,6 +84,9 @@ final class SystemAudioRecorder {
         do {
             let format = try tapStreamFormat()
             nominalSampleRate = format.sampleRate
+            clockLock.lock()
+            clock = TrackClock(nominalRate: format.sampleRate, secondsPerHostTick: HostClock.secondsPerTick)
+            clockLock.unlock()
             try createAggregateDevice(tapUUID: description.uuid)
             file = try makeFile(url: url, format: format)
             try installIOProc(format: format)
@@ -168,10 +177,17 @@ final class SystemAudioRecorder {
             // tap is stamped from — far tighter than reading the wall clock
             // here, which trails by the buffer duration plus scheduling.
             let host = HostClock.hostTime(of: inInputTime)
+            let sample = HostClock.sampleTime(of: inInputTime)
             self.clockLock.lock()
-            self.clock.record(hostTime: host, frames: Int64(buffer.frameLength))
+            let gap = self.clock.record(hostTime: host, sampleTime: sample, frames: Int64(buffer.frameLength))
             self.clockLock.unlock()
             do {
+                // Keep the file on the device's timeline: a cycle the IO proc
+                // missed becomes silence instead of vanishing (#41).
+                if gap > 0 {
+                    try Silence.write(frames: gap, format: format, to: file)
+                    Silence.log(track: "system", frames: gap, rate: format.sampleRate)
+                }
                 try file.write(from: buffer)
             } catch {
                 FileHandle.standardError.write(Data("system track write failed: \(error)\n".utf8))
