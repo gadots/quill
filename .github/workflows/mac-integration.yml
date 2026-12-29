@@ -20,6 +20,12 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner image. GitHub's macOS arm64 pool sometimes runs out of capacity; the Intel image is the fallback."
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel, macos-26]
 
 concurrency:
   group: mac-integration-${{ github.ref }}
@@ -27,7 +33,7 @@ concurrency:
 
 jobs:
   integration:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 60
     env:
       QUILL: ${{ github.workspace }}/.build/release/quill
