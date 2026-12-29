@@ -36,9 +36,12 @@ actor ParakeetEngine: TranscriptionEngine {
 
     func prepare() async throws {
         guard manager == nil else { return }
+        CrashTrace.install()
+        Self.mark("prepare: downloadAndLoad \(configured.identifier)")
         let models = try await AsrModels.downloadAndLoad(version: Self.version(for: configured))
         let manager = AsrManager(config: Self.asrConfig(for: configured))
         try await manager.loadModels(models)
+        Self.mark("prepare: loaded")
         self.manager = manager
     }
 
@@ -75,6 +78,7 @@ actor ParakeetEngine: TranscriptionEngine {
         do {
             let probe = try AVAudioFile(forReading: audio)
             guard probe.length > 0 else { throw EngineError.unreadableAudio(audio, nil) }
+            Self.mark("transcribe: \(audio.lastPathComponent) frames=\(probe.length) format=\(probe.processingFormat)")
         } catch let error as EngineError {
             throw error
         } catch {
@@ -82,7 +86,9 @@ actor ParakeetEngine: TranscriptionEngine {
         }
 
         var state = try TdtDecoderState()
+        Self.mark("transcribe: manager.transcribe start")
         let result = try await manager.transcribe(audio, decoderState: &state)
+        Self.mark("transcribe: manager.transcribe done, \(result.text.count) chars")
 
         let words = buildWordTimings(from: result.tokenTimings ?? [])
         guard !words.isEmpty else {
@@ -94,6 +100,11 @@ actor ParakeetEngine: TranscriptionEngine {
         return SegmentGrouping.segments(
             from: words.map { TimedWord(text: $0.word, start: $0.startTime, end: $0.endTime) }
         )
+    }
+
+    // DIAGNOSTIC (#40), not for merge.
+    static func mark(_ s: String) {
+        FileHandle.standardError.write(Data("parakeet-diag \(Date()): \(s)\n".utf8))
     }
 
     func release() async {
