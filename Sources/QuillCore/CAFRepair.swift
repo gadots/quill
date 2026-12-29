@@ -98,7 +98,8 @@ public enum CAFRepair {
             } else if type == "data" {
                 guard let desc else { return .failure(.malformed("data chunk before desc")) }
                 guard desc.formatID == "lpcm" else {
-                    return .failure(.compressed(desc.formatID))
+                    // Four-char codes are space-padded ("aac ").
+                    return .failure(.compressed(desc.formatID.trimmingCharacters(in: .whitespaces)))
                 }
                 guard desc.bytesPerPacket > 0, desc.framesPerPacket == 1 else {
                     return .failure(.malformed("lpcm with \(desc.bytesPerPacket) bytes per packet"))

@@ -118,7 +118,7 @@ struct CAFRepairTests {
 
     @Test("AAC is reported as compressed and never rewritten")
     func aac() {
-        #expect(plan(Self.caf(format: "aac ", declaredSize: -1, audio: samples)) == .failure(.compressed("aac ")))
+        #expect(plan(Self.caf(format: "aac ", declaredSize: -1, audio: samples)) == .failure(.compressed("aac")))
     }
 
     @Test("a file that isn't CAF is rejected")
