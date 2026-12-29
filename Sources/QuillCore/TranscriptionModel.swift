@@ -37,21 +37,64 @@ public enum TranscriptionModel: String, CaseIterable, Sendable {
         }
     }
 
+    /// Why this model can't run on `architecture`, or nil when it can.
+    ///
+    /// parakeet-v2 on Intel: FluidAudio ships v2 as a Core ML neural-network
+    /// model, and on x86_64 the first prediction dies in Apple's CPU padding
+    /// kernel (`Espresso::general_padding_kernel_cpu`) with an integer divide
+    /// by zero — SIGFPE, uncatchable, so the daemon dies and relaunches into
+    /// the same pending session: a crash loop (#40). Apple Silicon runs the
+    /// same kernel but arm64 integer division by zero quietly yields 0 instead
+    /// of trapping, which is why it only shows up on Intel. v3 runs fine on
+    /// Intel (verified on GitHub's macos-15-intel runner) and also transcribes
+    /// English, so it is the answer there.
+    public func unsupportedReason(on architecture: MachineArchitecture) -> String? {
+        switch (self, architecture) {
+        case (.parakeetV2, .intel):
+            return "crashes on Intel Macs (a Core ML bug in Apple's CPU kernels, #40)"
+        default:
+            return nil
+        }
+    }
+
     /// The accepted config values, for error messages.
     public static var acceptedValues: String {
         allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", ")
     }
 }
 
+/// The CPU family the binary is running on. Only what a model can or can't
+/// run on depends on it; QuillCore stays pure Foundation, so this is decided
+/// at compile time from the slice that is executing.
+public enum MachineArchitecture: Sendable, Equatable {
+    case appleSilicon
+    case intel
+
+    public static var current: MachineArchitecture {
+        #if arch(x86_64)
+        return .intel
+        #else
+        return .appleSilicon
+        #endif
+    }
+}
+
 /// A config value that parses as JSON but can't be honoured.
 public enum ConfigError: Error, Equatable, CustomStringConvertible {
     case unknownTranscriptionModel(String)
+    /// A known model that can't run on this Mac. Rejected like an unknown
+    /// value rather than swapped for one that can: quill never downloads a
+    /// ~600 MB model nobody configured.
+    case transcriptionModelUnsupported(TranscriptionModel, reason: String)
 
     public var description: String {
         switch self {
         case .unknownTranscriptionModel(let value):
             return "transcription.model \"\(value)\" is not a known model"
                 + " — use one of \(TranscriptionModel.acceptedValues)"
+        case .transcriptionModelUnsupported(let model, let reason):
+            return "transcription.model \"\(model.rawValue)\" \(reason)"
+                + " — use \"\(TranscriptionModel.parakeetV3.rawValue)\", which also transcribes English"
         }
     }
 }

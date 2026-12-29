@@ -51,7 +51,8 @@ public enum Config {
     /// the default: a typo in "parakeet-v2" would otherwise quietly download
     /// the other ~600 MB model and transcribe with it. The session stays
     /// untranscribed (and is retried) until the config is fixed, and `quill
-    /// doctor` names the bad value.
+    /// doctor` names the bad value. A known model this Mac can't run
+    /// (parakeet-v2 on Intel, #40) is rejected the same way.
     public static func transcriptionModel() throws -> TranscriptionModel {
         try store.current().transcription?.resolvedModel() ?? .default
     }
@@ -92,10 +93,18 @@ struct QuillConfig: Codable, Sendable, Equatable {
 
         static let knownKeys: Set<String> = ["enabled", "engine", "model"]
 
-        func resolvedModel() throws -> TranscriptionModel {
+        /// The configured model, checked against the Mac it will run on, so
+        /// an Intel Mac set to parakeet-v2 gets a named config error (in
+        /// doctor, the menu bar and transcribe.log) instead of a crash loop.
+        func resolvedModel(
+            on architecture: MachineArchitecture = .current
+        ) throws -> TranscriptionModel {
             guard let model else { return .default }
             guard let known = TranscriptionModel(rawValue: model) else {
                 throw ConfigError.unknownTranscriptionModel(model)
+            }
+            if let reason = known.unsupportedReason(on: architecture) {
+                throw ConfigError.transcriptionModelUnsupported(known, reason: reason)
             }
             return known
         }

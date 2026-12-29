@@ -67,6 +67,17 @@ drifts v3 back into English). An unknown value throws from
 `Config.transcriptionModel()` rather than falling back, so a typo never downloads
 the other model; `doctor` reports it as a failure.
 
+**parakeet-v2 doesn't run on Intel (#40).** FluidAudio's v2 is a Core ML
+neural-network model, and on x86_64 its first prediction hits an integer divide
+by zero in Apple's `Espresso::general_padding_kernel_cpu` — SIGFPE, which no
+Swift code can catch, so the daemon would crash-loop on the pending session.
+Apple Silicon runs the same kernel, but arm64 division by zero yields 0 instead
+of trapping. `TranscriptionModel.unsupportedReason(on:)` encodes this; config
+resolution rejects the combination like an unknown value (named error, no
+fallback, no download) and `ParakeetEngine.prepare` checks again before
+downloading. v3 is fine on Intel. If a FluidAudio or macOS update changes this,
+drop the rule and verify on the `macos-15-intel` runner.
+
 ### Invariants worth not breaking
 
 - **CAF, not m4a.** CAF needs no finalization pass, so everything written before a
