@@ -232,6 +232,58 @@ jobs:
             || echo "::warning::measured sample rate missing for a track"
           "$QUILL" selftest analyze --session "$S" --report "$WORK/alignment.json"
 
+      # #6: a track that records silence while the other has sound must raise
+      # the silence alert and land in meta.json's silent_stretches. A denied
+      # permission can't be produced on demand here, so --mute writes silence
+      # in place of one track's audio — the same zeros a TCC denial delivers —
+      # and the alert time is cut from 60 s to 5 s. A third, unmuted run is
+      # the control: it must raise no alert.
+      - name: "silence: a muted track raises the alert, an unmuted session doesn't"
+        id: silence
+        if: ${{ !cancelled() && steps.loopback.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          fail=0
+          check() { if eval "$2"; then echo "✓ $1"; else echo "::error::$1"; fail=1; fi; }
+          record() { # name mute-arg
+            R="$WORK/silence-$1"; mkdir -p "$R"
+            "$QUILL" selftest record --root "$R" --seconds 16 --silence-alert-seconds 5 $2 \
+              >"$R.out" 2>"$R.err" &
+            pid=$!
+            S=""
+            for _ in $(seq 1 40); do
+              S=$(head -n1 "$R.out" 2>/dev/null || true)
+              [ -n "$S" ] && [ -f "$S/meta.json" ] && break
+              sleep 0.5
+            done
+            [ -n "$S" ] || { echo "::error::$1: recording never started"; kill "$pid"; return 1; }
+            # Speech on the output reaches both tracks: the tap and the loopback.
+            end=$((SECONDS + 13))
+            while [ $SECONDS -lt $end ]; do
+              afplay "$WORK/fixtures/me.aiff"; afplay "$WORK/fixtures/them.aiff"
+            done
+            wait "$pid"
+            echo "--- $1 log"; grep -E 'silence|dropout|voiceProcessing' "$R.err" || true
+            echo "--- $1 silent_stretches"; jq '.silent_stretches, .silence_alert_seconds' "$S/meta.json"
+            cp "$S/meta.json" "$WORK/silence-$1.meta.json"
+          }
+
+          record system "--mute system" || fail=1
+          record mic "--mute mic" || fail=1
+          record control "" || fail=1
+
+          M="$WORK/silence-system.meta.json"
+          check "muted system: alert logged"            "grep -q 'silence alert: system' '$WORK/silence-system.err'"
+          check "muted system: alerted stretch in meta" "jq -e '[.silent_stretches.system[] | select(.alerted)] | length == 1' '$M' >/dev/null"
+          check "muted system: mic not alerted"         "jq -e '[.silent_stretches.mic[] | select(.alerted)] | length == 0' '$M' >/dev/null"
+          M="$WORK/silence-mic.meta.json"
+          check "muted mic: alert logged"               "grep -q 'silence alert: mic' '$WORK/silence-mic.err'"
+          check "muted mic: alerted stretch in meta"    "jq -e '[.silent_stretches.mic[] | select(.alerted)] | length == 1' '$M' >/dev/null"
+          check "muted mic: system not alerted"         "jq -e '[.silent_stretches.system[] | select(.alerted)] | length == 0' '$M' >/dev/null"
+          M="$WORK/silence-control.meta.json"
+          check "control: no alert logged"              "! grep -q 'silence alert' '$WORK/silence-control.err'"
+          check "control: no alerted stretch in meta"   "jq -e '[.silent_stretches[][] | select(.alerted)] | length == 0' '$M' >/dev/null"
+          exit $fail
+
       # kill -9 mid-recording: what was written must still be readable, the
       # session must still be marked recording, and the launch-time scan must
       # recover and transcribe it.
@@ -279,6 +331,7 @@ jobs:
             echo "| BlackHole loopback + TCC consent | ${{ steps.loopback.outcome }} |"
             echo "| Capture on both tracks, meta.json lifecycle, alignment ±50 ms | ${{ steps.alignment.outcome }} |"
             echo "| kill -9 mid-recording recovered | ${{ steps.crash.outcome }} |"
+            echo "| Muted track raises the silence alert, unmuted session doesn't (#6) | ${{ steps.silence.outcome }} |"
             if [ -f "$WORK/alignment.json" ]; then
               echo
               echo "### Alignment report"

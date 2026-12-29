@@ -7,6 +7,15 @@
   Spanish) or `parakeet-v2` (English only). Only the configured model is
   downloaded. (#4)
 - `quill doctor` names the configured model and whether it is cached. (#4)
+- Live level meters while recording: one bar per track next to the feather
+  (mic, then system; a dot means digital silence) and a wider pair in the
+  menu. (#6)
+- A silent-track alert: if one track stays silent for 60 s while the other has
+  sound, quill shows a warning in the menu with a link to the Privacy pane that
+  usually fixes it, and sends a notification. This catches a muted system track
+  from a permission reset during the meeting instead of after it. (#6)
+- `meta.json` records `silent_stretches` per track (`start_ms`, `end_ms`, and
+  whether the user was alerted) and `silence_alert_seconds`. (#6)
 
 ### Changed
 - **The default model is now Parakeet v3**, so meetings in Spanish and other

@@ -34,6 +34,13 @@ final class SystemAudioRecorder {
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
     private var file: AVAudioFile?
+
+    /// Shown every buffer after it is written, for the live meter and the
+    /// silent-track check (#6). Set before `start`.
+    var levels: LevelMonitor?
+    /// Self-test only: write silence in place of every captured buffer — the
+    /// shape of a denied Screen & System Audio Recording permission.
+    var muted = false
     private let queue = DispatchQueue(label: "com.digimata.quill.system-tap")
     private(set) var isRecording = false
 
@@ -185,8 +192,16 @@ final class SystemAudioRecorder {
                 if gap > 0 {
                     try Silence.write(frames: gap, format: format, to: file)
                     Silence.log(track: "system", frames: gap, rate: format.sampleRate)
+                    self.levels?.feedSilence(.system, frames: gap, format: format)
                 }
-                try file.write(from: buffer)
+                if self.muted {
+                    let frames = Int64(buffer.frameLength)
+                    try Silence.write(frames: frames, format: format, to: file)
+                    self.levels?.feedSilence(.system, frames: frames, format: format)
+                } else {
+                    try file.write(from: buffer)
+                    self.levels?.feed(.system, buffer: buffer)
+                }
             } catch {
                 FileHandle.standardError.write(Data("system track write failed: \(error)\n".utf8))
             }

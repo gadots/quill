@@ -30,11 +30,33 @@ struct SelfTestRecord: ParsableCommand {
     @Option(name: .long, help: "How long to record, in seconds.")
     var seconds: Double = 10
 
+    /// The daemon waits a minute; a CI step can't afford to.
+    @Option(name: .long, help: "Seconds a track may stay silent before the silence alert fires.")
+    var silenceAlertSeconds: Double = SilenceMonitor.defaultAlertSeconds
+
+    /// Writes silence in place of that track's audio, the shape of a denied
+    /// permission, so CI can prove the alert catches it (#6).
+    @Option(name: .long, help: "Record silence on this track instead of its audio (mic or system).")
+    var mute: String?
+
     func run() throws {
         let rootURL = URL(fileURLWithPath: root, isDirectory: true)
         let seconds = self.seconds
+        let alertSeconds = silenceAlertSeconds
+        var muted: CaptureTrack?
+        if let mute {
+            guard let track = CaptureTrack(rawValue: mute) else {
+                throw ValidationError("--mute takes mic or system, not \(mute)")
+            }
+            muted = track
+        }
+        let muteTrack = muted
         try MainActor.assumeIsolated {
-            let session = try RecordingSession(root: rootURL)
+            let session = try RecordingSession(
+                root: rootURL,
+                silenceAlertSeconds: alertSeconds,
+                mute: muteTrack
+            )
             try session.start()
             // stdout carries only the session path, so the workflow can
             // capture it while the recording is still running.

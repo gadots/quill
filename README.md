@@ -41,7 +41,7 @@ Each session lands in `~/Recordings/<yyyy.MM.dd-HHmm>/`:
 |---|---|
 | `mic.caf` | your side (default input device; PCM while recording, AAC once transcribed) |
 | `system.caf` | everything the Mac played — the other side of the call (PCM while recording, AAC once transcribed) |
-| `meta.json` | status, start/end timestamps, duration, per-track start offsets and measured sample rates |
+| `meta.json` | status, start/end timestamps, duration, per-track start offsets and measured sample rates, filled dropouts, and stretches where a track was silent for a minute or more |
 | `transcript.json` | canonical transcript — engine provenance + timed, speaker-tagged segments |
 | `transcript.md` | the same transcript rendered for reading |
 | `transcribe.log` | transcription progress/errors for this session |

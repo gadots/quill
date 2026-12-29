@@ -34,6 +34,13 @@ final class MicRecorder: @unchecked Sendable {
 
     private var engine = AVAudioEngine()
     private var file: AVAudioFile?
+
+    /// Shown every buffer after it is written, for the live meter and the
+    /// silent-track check (#6). Set before `start`.
+    var levels: LevelMonitor?
+    /// Self-test only: write silence in place of every captured buffer, the
+    /// way a denied permission does, to prove the silence check catches it.
+    var muted = false
     private var url: URL?
     private(set) var isRecording = false
 
@@ -82,6 +89,18 @@ final class MicRecorder: @unchecked Sendable {
         guard gap > 0 else { return }
         try Silence.write(frames: gap, format: format, to: file)
         Silence.log(track: "mic", frames: gap, rate: format.sampleRate)
+        levels?.feedSilence(.mic, frames: gap, format: format)
+    }
+
+    /// Write one captured buffer, then meter what went to disk.
+    private func write(_ buffer: AVAudioPCMBuffer, to file: AVAudioFile) throws {
+        if muted {
+            try Silence.write(frames: Int64(buffer.frameLength), format: buffer.format, to: file)
+            levels?.feedSilence(.mic, frames: Int64(buffer.frameLength), format: buffer.format)
+        } else {
+            try file.write(from: buffer)
+            levels?.feed(.mic, buffer: buffer)
+        }
     }
 
     // Liveness check state (voice-processing path only). Written from the tap
@@ -223,7 +242,7 @@ final class MicRecorder: @unchecked Sendable {
 
             do {
                 try self.fill(gap, format: format, file: file)
-                try file.write(from: buffer)
+                try self.write(buffer, to: file)
             } catch {
                 FileHandle.standardError.write(Data("mic track write failed: \(error)\n".utf8))
             }
@@ -250,7 +269,7 @@ final class MicRecorder: @unchecked Sendable {
             do {
                 try converter.convert(to: mono, from: buffer)
                 try self.fill(gap, format: monoFormat, file: file)
-                try file.write(from: mono)
+                try self.write(mono, to: file)
             } catch {
                 FileHandle.standardError.write(Data("mic track write failed: \(error)\n".utf8))
             }
