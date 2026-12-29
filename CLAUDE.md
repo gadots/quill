@@ -46,8 +46,9 @@ so TCC can attribute permissions to quill when it runs as a LaunchAgent.
 
 | File | Role |
 |---|---|
-| `Audio/MicRecorder.swift` | Default input device via `AVAudioEngine` tap, AAC mono into CAF. Optional voice processing (echo cancellation) with a first-second liveness check and a raw fallback |
+| `Audio/MicRecorder.swift` | Default input device via `AVAudioEngine` tap, 16-bit PCM mono into CAF. Optional voice processing (echo cancellation) with a first-second liveness check and a raw fallback |
 | `Audio/SystemAudioRecorder.swift` | All system output via a Core Audio process tap (macOS 14.2+) through a private aggregate device |
+| `Audio/TrackFile.swift` | Recording format (PCM, crash-safe) and the post-session compaction to AAC |
 | `Audio/HostClock.swift` | mach absolute-time conversions. The one clock both tracks are stamped from |
 | `RecordingSession.swift` | Owns one session folder, both recorders, and `meta.json` |
 
@@ -69,8 +70,17 @@ the other model; `doctor` reports it as a failure.
 
 ### Invariants worth not breaking
 
-- **CAF, not m4a.** CAF needs no finalization pass, so everything written before a
-  crash is still readable. That is the whole reason the format was chosen.
+- **Record PCM in CAF; compress only once the session is done.** A crash must
+  not cost the audio already written. That holds for constant-size frames, not
+  for AAC: AAC-in-CAF needs a packet table that is written only on close, so a
+  killed session's AAC tracks read as empty (#39). Both recorders therefore
+  write 16-bit LPCM (`Audio/TrackFile.swift`), and recovery of an interrupted
+  session runs `CAFRepair` (QuillCore), which sets the `data` chunk's size to
+  the whole frames on disk. After transcription (or at stop, with
+  transcription off) `TrackFile.compact` re-encodes each track to AAC in CAF
+  beside the original and swaps it in only if it reads back at the same
+  length. Never record straight to a compressed format, and never to m4a,
+  which needs a finalization pass for any codec.
 - **`meta.json` is written at session start** with `"status": "recording"`, then
   rewritten with `"finished"` at stop. Both writes atomic.
 - **Both tracks are aligned on `mHostTime`**, not `Date()`. The callbacks already
@@ -98,7 +108,7 @@ the other model; `doctor` reports it as a failure.
 
 `swift test` covers `QuillCore` only: segment grouping, transcript rendering and
 schema, session metadata parsing and recovery, config precedence and unknown
-keys, and the alignment maths. That is real coverage of real logic, and it is
+keys, the alignment maths, and CAF repair after an interrupted write. That is real coverage of real logic, and it is
 also the whole of the automated safety net.
 
 **It proves nothing about audio.** No test exercises `MicRecorder`,
