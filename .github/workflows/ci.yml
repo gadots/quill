@@ -31,6 +31,10 @@ on:
         type: choice
         default: macos-15-intel
         options: [macos-15-intel, macos-15, macos-26]
+      long_session:
+        description: "Also run the 2-hour session check (#7): preprocessing and transcription peak memory, phrase count. Slow; manual runs only."
+        type: boolean
+        default: false
 
 concurrency:
   # The runner is part of the group so a manual arm64 run doesn't cancel the
@@ -108,6 +112,11 @@ jobs:
           afconvert -f caff -d aac -c 1 me.aiff me.caf
           afconvert -f caff -d aac -c 1 them.aiff them.caf
           python3 "$GITHUB_WORKSPACE/.github/scripts/make_clicks.py" clicks.wav
+          # #7: the system track is stereo 16-bit PCM at 48 kHz, as the tap
+          # records it, with the voice on the right channel only.
+          afconvert -f WAVE -d LEI16@48000 -c 1 them.aiff them48.wav
+          python3 "$GITHUB_WORKSPACE/.github/scripts/make_stereo.py" them48.wav them-right.wav --side right
+          afconvert -f caff -d LEI16 them-right.wav them-right.caf
           ls -l
 
       - name: doctor (before audio setup)
@@ -187,6 +196,39 @@ jobs:
           jq -r '.model' "$d/transcript.json"
           jq -r '.segments[].text' "$d/transcript.json" | grep -qi presupuesto \
             || { echo "::error::Spanish speech was not transcribed as Spanish"; exit 1; }
+
+      # #7: every track goes through AudioPreprocessor (16 kHz mono, channels
+      # averaged) before the model. A voice on one channel of the stereo
+      # system track must reach the transcript; the report also shows what
+      # FluidAudio's own conversion made of the same file.
+      - name: "stereo: a voice on one channel of the system track is transcribed (#7)"
+        id: stereo
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          F="$WORK/fixtures"
+          "$QUILL" selftest preprocess --input "$F/them-right.caf" --compare --expect-signal \
+            --report "$WORK/preprocess-stereo.json"
+          d="$WORK/stereo/2026.01.03-0900"; mkdir -p "$d"
+          cp "$F/me.caf" "$d/mic.caf"; cp "$F/them-right.caf" "$d/system.caf"
+          echo '{"status": "finished", "started": "2026-01-03T09:00:00Z", "files": {"mic": "mic.caf", "system": "system.caf"}}' >"$d/meta.json"
+          "$QUILL" selftest transcribe --root "$WORK/stereo"
+          cat "$d/transcribe.log"; cat "$d/transcript.md"
+          fail=0
+          check() { if eval "$2"; then echo "✓ $1"; else echo "::error::$1"; fail=1; fi; }
+          check "system track prepared from 2 channels" "grep -q 'system.caf: prepared 48 kHz 2 channels' '$d/transcribe.log'"
+          check "right-channel words transcribed as them" "jq -r '.segments[]|select(.speaker==\"them\").text' '$d/transcript.json' | grep -qi budget"
+          check "mic words still transcribed as me"      "jq -r '.segments[]|select(.speaker==\"me\").text' '$d/transcript.json' | grep -qi pizzas"
+          exit $fail
+
+      # #7: on a mono track the preprocessor must change nothing the model
+      # hears. The track as recorded (FluidAudio converts it) and as
+      # preprocessed must give the same words.
+      - name: "preprocess: a mono reference transcribes the same as before (#7)"
+        id: preprocess_same
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          "$QUILL" selftest preprocess --input "$WORK/fixtures/me.caf" --compare --transcribe --expect-same-text \
+            --report "$WORK/preprocess-mono.json"
 
       - name: Save model cache
         if: ${{ always() && steps.models.outputs.cache-hit != 'true' && (steps.recovery.outcome == 'success' || steps.spanish.outcome == 'success') }}
@@ -276,6 +318,8 @@ jobs:
             echo "| \`run\` survives failed startup checks, exits 0 | ${{ steps.run_survives.outcome }} |"
             echo "| Interrupted sessions recovered and transcribed | ${{ steps.recovery.outcome }} |"
             echo "| Spanish transcribed with the default model (parakeet-v3) | ${{ steps.spanish.outcome }} |"
+            echo "| Voice on one channel of a stereo system track transcribed (#7) | ${{ steps.stereo.outcome }} |"
+            echo "| Mono reference: same transcript with and without the preprocessor (#7) | ${{ steps.preprocess_same.outcome }} |"
             echo "| BlackHole loopback + TCC consent | ${{ steps.loopback.outcome }} |"
             echo "| Capture on both tracks, meta.json lifecycle, alignment ±50 ms | ${{ steps.alignment.outcome }} |"
             echo "| kill -9 mid-recording recovered | ${{ steps.crash.outcome }} |"
@@ -296,4 +340,113 @@ jobs:
           path: |
             ${{ runner.temp }}/quill-it
             !${{ runner.temp }}/quill-it/fixtures/*.aiff
+          if-no-files-found: ignore
+
+  # #7: a meeting-length session, run by hand (workflow_dispatch with
+  # long_session). Two hours of 48 kHz stereo PCM, the size a real system
+  # track reaches, with a phrase on the right channel once a minute at a
+  # different offset each time. Measures peak memory of preprocessing and of
+  # the whole transcription, and counts the phrase in the transcript: every
+  # insertion must come back once, none lost and none doubled where the
+  # recogniser's ~15 s windows meet.
+  long-session:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.long_session }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 150
+    env:
+      QUILL: ${{ github.workspace }}/.build/release/quill
+      PHRASE: "The budget meeting moved to Wednesday afternoon."
+      MINUTES: "120"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set work directory
+        run: echo "WORK=$RUNNER_TEMP/quill-long" >>"$GITHUB_ENV"
+
+      - name: Show machine
+        run: |
+          sw_vers; uname -m; sysctl -n hw.memsize hw.ncpu; df -h "$RUNNER_TEMP"
+
+      - name: Cache SwiftPM (release)
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: spm-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.resolved') }}
+          restore-keys: spm-release-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Restore model cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Application Support/FluidAudio
+          key: fluidaudio-models-${{ hashFiles('Package.resolved', 'Sources/quill/Transcription/**') }}
+          restore-keys: fluidaudio-models-
+
+      - name: Build release binary
+        run: swift build -c release
+
+      - name: Make a two-hour session
+        run: |
+          d="$WORK/root/2026.01.04-0900"; mkdir -p "$d" "$WORK/fixtures"
+          cd "$WORK/fixtures"
+          say -o phrase.aiff "$PHRASE"
+          afconvert -f WAVE -d LEI16@48000 -c 1 phrase.aiff phrase48.wav
+          inserted=$(python3 "$GITHUB_WORKSPACE/.github/scripts/make_stereo.py" phrase48.wav long.wav --side right --minutes "$MINUTES")
+          echo "INSERTED=$inserted" >>"$GITHUB_ENV"
+          afconvert -f caff -d LEI16 long.wav "$d/system.caf"
+          rm long.wav
+          echo '{"status": "finished", "started": "2026-01-04T09:00:00Z", "files": {"system": "system.caf"}}' >"$d/meta.json"
+          ls -l "$d"; df -h "$RUNNER_TEMP"
+
+      # /usr/bin/time -l prints "maximum resident set size" in bytes.
+      - name: "Preprocess two hours: peak memory"
+        run: |
+          d="$WORK/root/2026.01.04-0900"
+          /usr/bin/time -l "$QUILL" selftest preprocess --input "$d/system.caf" --expect-signal --max-rss-mb 300 \
+            --report "$WORK/preprocess-long.json" 2>"$WORK/preprocess-time.txt"
+          cat "$WORK/preprocess-time.txt"
+          awk '/maximum resident set size/ {printf "PREPROCESS_RSS_MB=%.0f\n", $1/1048576}' "$WORK/preprocess-time.txt" >>"$GITHUB_ENV"
+
+      - name: "FluidAudio's own conversion of the same file, for comparison"
+        run: |
+          d="$WORK/root/2026.01.04-0900"
+          /usr/bin/time -l "$QUILL" selftest preprocess --input "$d/system.caf" --compare \
+            --report "$WORK/preprocess-long-compare.json" 2>"$WORK/compare-time.txt"
+          cat "$WORK/compare-time.txt"
+
+      - name: "Transcribe two hours: peak memory and phrase count"
+        id: long
+        run: |
+          d="$WORK/root/2026.01.04-0900"
+          start=$(date +%s)
+          /usr/bin/time -l "$QUILL" selftest transcribe --root "$WORK/root" --timeout 7200 2>"$WORK/transcribe-time.txt"
+          end=$(date +%s)
+          cat "$WORK/transcribe-time.txt"
+          cat "$d/transcribe.log"
+          rss=$(awk '/maximum resident set size/ {printf "%.0f", $1/1048576}' "$WORK/transcribe-time.txt")
+          found=$(jq -r '.segments[].text' "$d/transcript.json" | grep -oi budget | wc -l | tr -d ' ')
+          {
+            echo "## Two-hour session (#7)"
+            echo
+            echo "| Measure | Value |"
+            echo "|---|---|"
+            echo "| Runner | $(uname -m), $(sysctl -n hw.memsize | awk '{printf "%.0f GB", $1/1073741824}') RAM |"
+            echo "| Track | ${MINUTES} min, 48 kHz stereo 16-bit PCM, $(ls -l "$d/system.caf" | awk '{printf "%.0f MB", $5/1048576}') |"
+            echo "| Preprocessing peak memory | ${PREPROCESS_RSS_MB} MB |"
+            echo "| Transcription peak memory (whole process) | ${rss} MB |"
+            echo "| Transcription wall time | $(( (end - start) / 60 )) min |"
+            echo "| Phrase inserted / found | ${INSERTED} / ${found} |"
+          } >>"$GITHUB_STEP_SUMMARY"
+          [ "$found" -eq "$INSERTED" ] || { echo "::error::phrase inserted $INSERTED times, found $found"; exit 1; }
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quill-long-session-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/quill-long/*.json
+            ${{ runner.temp }}/quill-long/*.txt
+            ${{ runner.temp }}/quill-long/root/*/transcribe.log
+            ${{ runner.temp }}/quill-long/root/*/transcript.*
           if-no-files-found: ignore

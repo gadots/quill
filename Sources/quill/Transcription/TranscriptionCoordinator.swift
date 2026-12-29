@@ -160,12 +160,29 @@ actor TranscriptionCoordinator {
                 log(dir, "skipping missing track \(track.file)")
                 continue
             }
+            // 16 kHz mono with every channel mixed in, converted a chunk at a
+            // time (#7). If that fails the track still goes to the engine as
+            // recorded: a transcript of one channel beats none.
+            var input = audio
+            var prepared: AudioPreprocessor.Prepared?
+            do {
+                let ready = try AudioPreprocessor.prepare(audio)
+                prepared = ready
+                input = ready.url
+                log(dir, "\(track.file): \(ready.logLine)")
+            } catch AudioPreprocessor.PreprocessError.empty {
+                // The engine reports an empty track below, as it always has.
+            } catch {
+                log(dir, "\(track.file): preprocessing failed (\(error)) — transcribing it as recorded")
+            }
+            defer { if let prepared { try? FileManager.default.removeItem(at: prepared.url) } }
+
             log(dir, "transcribing \(track.file) (\(engine.name), \(engine.model))")
             // One bad track (empty, truncated) shouldn't cost us the other's
             // transcript — log it and keep going.
             let segments: [TranscriptSegment]
             do {
-                segments = try await engine.transcribe(audio)
+                segments = try await engine.transcribe(input)
             } catch {
                 log(dir, "skipping \(track.file): \(error)")
                 continue
