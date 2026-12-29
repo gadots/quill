@@ -57,12 +57,23 @@ written is still readable.
 
 ## Transcription
 
-Built in, on-device, automatic. The default engine is **Parakeet TDT 0.6B v2**
-(English) via [FluidAudio](https://github.com/FluidInference/FluidAudio)'s
-Core ML port — roughly 20 seconds per hour of audio on Apple Silicon. Models
-(~600 MB) download once on first transcription; `quill doctor` tells you
-whether they're already cached so you're never downloading after an important
-meeting.
+Built in, on-device, automatic. The engine is **Parakeet TDT 0.6B** via
+[FluidAudio](https://github.com/FluidInference/FluidAudio)'s Core ML port —
+roughly 20 seconds per hour of audio on Apple Silicon. Two models, picked with
+`transcription.model`:
+
+| Model | Languages | Notes |
+|---|---|---|
+| `parakeet-v3` (default) | 25 European languages, incl. Spanish and English | Spanish ~3.45% WER on FLEURS |
+| `parakeet-v2` | English only | Slightly better on long English sessions (3.4/7.1% vs 5.1/8.9% WER) |
+
+v3 detects the language by itself; there is nothing to set per meeting. Only
+the configured model downloads (~600 MB, once, on first transcription), and
+`quill doctor` tells you which model is configured and whether it's already
+cached, so you're never downloading after an important meeting. Switching
+models means a second ~600 MB download; the old one stays in FluidAudio's
+cache until you delete it. Each `transcript.json` records the exact model that
+wrote it.
 
 Each track is transcribed separately, shifted by its start offset so both
 share one clock, and merged by timestamp. Jobs run in a serial queue — you can
@@ -82,7 +93,7 @@ Optional, at `~/.config/quill/config.json`:
 ```json
 {
   "recordings_dir": "~/Recordings",
-  "transcription": { "enabled": true, "engine": "parakeet" },
+  "transcription": { "enabled": true, "engine": "parakeet", "model": "parakeet-v3" },
   "on_stop": "my-hook"
 }
 ```
@@ -90,6 +101,12 @@ Optional, at `~/.config/quill/config.json`:
 - `recordings_dir` — where sessions land. Resolution order: `--out` flag >
   config > `~/Recordings`.
 - `transcription.enabled` — set `false` to just record.
+- `transcription.model` — `"parakeet-v3"` (default, multilingual) or
+  `"parakeet-v2"` (English only). Any other value is rejected: transcription
+  stops until it's fixed (sessions wait, untranscribed, and are retried on next
+  launch), and `quill doctor` and the menu bar name the bad value. quill never
+  falls back to the other model on its own, because that would mean a ~600 MB
+  download you didn't ask for.
 - `mic_voice_processing` — Apple's echo cancellation on the mic (default off).
   Set `true` when recording meetings through the speakers, so playback doesn't
   bleed into the mic track and get transcribed twice as "me". The trade: while
@@ -128,7 +145,8 @@ quill install --uninstall
   per-process picker if it bothers you).
 - If recordings come out silent, check System Settings → Privacy & Security →
   Screen & System Audio Recording.
-- Parakeet v2 is English-only. Other languages will come with the Whisper
-  engine.
+- `parakeet-v2` is English-only: a Spanish meeting comes out as
+  English-sounding nonsense. Keep the default `parakeet-v3` unless every
+  meeting is in English.
 - The binary embeds its Info.plist (`__TEXT,__info_plist`) so TCC can
   attribute permissions to quill itself when running as a LaunchAgent.

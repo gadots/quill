@@ -3,8 +3,9 @@ import FluidAudio
 import Foundation
 import QuillCore
 
-/// Parakeet TDT 0.6B v2 (English) via FluidAudio's Core ML port. Models
-/// download once into FluidAudio's managed cache (~600 MB); after that,
+/// Parakeet TDT 0.6B via FluidAudio's Core ML port: v3 (multilingual) or v2
+/// (English), per `transcription.model`. Only the configured model downloads,
+/// once, into FluidAudio's managed cache (~600 MB each); after that,
 /// transcription runs entirely on-device at roughly 20 seconds per hour of
 /// audio on Apple Silicon.
 actor ParakeetEngine: TranscriptionEngine {
@@ -23,16 +24,45 @@ actor ParakeetEngine: TranscriptionEngine {
     }
 
     nonisolated let name = "parakeet"
-    nonisolated let model = "parakeet-tdt-0.6b-v2-coreml"
+    nonisolated let model: String
+    nonisolated let configured: TranscriptionModel
 
     private var manager: AsrManager?
 
+    init(model: TranscriptionModel) {
+        self.configured = model
+        self.model = model.identifier
+    }
+
     func prepare() async throws {
         guard manager == nil else { return }
-        let models = try await AsrModels.downloadAndLoad(version: .v2)
-        let manager = AsrManager()
+        let models = try await AsrModels.downloadAndLoad(version: Self.version(for: configured))
+        let manager = AsrManager(config: Self.asrConfig(for: configured))
         try await manager.loadModels(models)
         self.manager = manager
+    }
+
+    static func version(for model: TranscriptionModel) -> AsrModelVersion {
+        switch model {
+        case .parakeetV2: return .v2
+        case .parakeetV3: return .v3
+        }
+    }
+
+    static func asrConfig(for model: TranscriptionModel) -> ASRConfig {
+        switch model {
+        case .parakeetV2:
+            return .default
+        case .parakeetV3:
+            // FluidAudio issue #594: on v3, the 80 ms of mel context it
+            // prepends at each long-form chunk boundary can push the decoder
+            // back to its English-biased prior, so a Spanish meeting drifts
+            // into English partway through. FluidAudio's own guidance for v3
+            // long-form batch transcription is to turn that context off; it
+            // then starts chunks at low-energy frames instead. Meetings are
+            // exactly the long-form case.
+            return ASRConfig(melChunkContext: false)
+        }
     }
 
     func transcribe(_ audio: URL) async throws -> [TranscriptSegment] {

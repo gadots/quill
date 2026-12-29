@@ -59,6 +59,14 @@ crash or quit just retries on the next launch. `ParakeetEngine` sits behind the
 `TranscriptionEngine` protocol; adding an engine should not touch the
 coordinator.
 
+The model is `transcription.model` (`TranscriptionModel` in QuillCore):
+`parakeet-v3` by default, `parakeet-v2` for English only. `ParakeetEngine` maps it
+to FluidAudio's `AsrModelVersion` and, for v3, sets `ASRConfig.melChunkContext =
+false` (FluidAudio #594: the mel-context prepend at long-form chunk boundaries
+drifts v3 back into English). An unknown value throws from
+`Config.transcriptionModel()` rather than falling back, so a typo never downloads
+the other model; `doctor` reports it as a failure.
+
 ### Invariants worth not breaking
 
 - **CAF, not m4a.** CAF needs no finalization pass, so everything written before a
@@ -142,8 +150,10 @@ change produces after every rebuild.
 16 kHz mono `[Float]` in chunks, feeding the engine with `TdtDecoderState` carried
 across them. Resolves two open unknowns: whether a 2-hour session loads entirely
 into memory, and whether the stereo system track is downmixed correctly rather
-than losing a channel. Then make the Parakeet model selectable and add a language
-setting.
+than losing a channel. The model half is done (#4: `transcription.model`, v3 by
+default). A language setting is still open: FluidAudio's v3 takes an optional
+`Language` hint, but it only filters tokens by script, so it does little for
+Spanish vs English, and v3 detects the language on its own.
 
 Parakeet v2 vs v3, measured: v2 is English-only and better on English long-form
 (3.4/7.1% WER vs 5.1/8.9%) — which is quill's actual case, hour-long meetings.

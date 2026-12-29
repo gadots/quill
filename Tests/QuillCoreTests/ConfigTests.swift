@@ -21,7 +21,7 @@ struct ConfigTests {
         let c = parse("""
         {
           "recordings_dir": "~/Meetings",
-          "transcription": {"enabled": false, "engine": "parakeet"},
+          "transcription": {"enabled": false, "engine": "parakeet", "model": "parakeet-v2"},
           "mic_voice_processing": true,
           "on_stop": "my-hook"
         }
@@ -29,6 +29,7 @@ struct ConfigTests {
         #expect(c.recordings_dir == "~/Meetings")
         #expect(c.transcription?.enabled == false)
         #expect(c.transcription?.engine == "parakeet")
+        #expect(c.transcription?.model == "parakeet-v2")
         #expect(c.mic_voice_processing == true)
         #expect(c.on_stop == "my-hook")
     }
