@@ -150,3 +150,10 @@ quill install --uninstall
   meeting is in English.
 - The binary embeds its Info.plist (`__TEXT,__info_plist`) so TCC can
   attribute permissions to quill itself when running as a LaunchAgent.
+
+## Credits
+
+quill started as a fork of
+[humanitas-labs/quill](https://github.com/humanitas-labs/quill) and is now
+developed independently. The original code is used under its MIT license (see
+`LICENSE`).
