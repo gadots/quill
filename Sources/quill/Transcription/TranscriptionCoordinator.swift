@@ -43,6 +43,7 @@ actor TranscriptionCoordinator {
     /// on_stop hook still fires — it just gets an untranscribed folder.
     func enqueue(_ sessionDir: URL) {
         guard Config.transcriptionEnabled() else {
+            compactTracks(in: sessionDir)
             runHook(for: sessionDir)
             return
         }
@@ -55,8 +56,8 @@ actor TranscriptionCoordinator {
     /// name sort.
     ///
     /// A session is a candidate on the strength of its audio, not its
-    /// bookkeeping: a crash mid-meeting leaves a readable CAF behind (that is
-    /// the whole reason quill records CAF), and it should be transcribed on the
+    /// bookkeeping: a crash mid-meeting leaves PCM-in-CAF behind that
+    /// `CAFRepair` makes readable again, and it should be transcribed on the
     /// next launch even if meta.json is missing or truncated.
     func resumePending(root: URL) {
         guard Config.transcriptionEnabled() else { return }
@@ -114,6 +115,9 @@ actor TranscriptionCoordinator {
             do {
                 try await transcribe(dir)
                 notifyUser(title: "quill — transcript ready", body: dir.lastPathComponent)
+                // After the notification, so the transcript isn't held up;
+                // before the hook, so it sees the files as they will stay.
+                compactTracks(in: dir)
                 runHook(for: dir)
             } catch {
                 log(dir, "transcription failed: \(error)")
@@ -137,6 +141,15 @@ actor TranscriptionCoordinator {
         let meta = try readMeta(dir)
         if meta.status == .recording {
             log(dir, "recovering an interrupted session — transcribing what was written")
+            // The recorders never closed these files. PCM tracks only need
+            // their data size set to what reached disk (#39).
+            for track in meta.tracks {
+                let audio = dir.appendingPathComponent(track.file)
+                guard FileManager.default.fileExists(atPath: audio.path) else { continue }
+                if let line = CAFRepair.repair(fileAt: audio).logLine {
+                    log(dir, "\(track.file): \(line)")
+                }
+            }
         }
         let engine = try await preparedEngine()
 
@@ -192,6 +205,19 @@ actor TranscriptionCoordinator {
         guard !recovered.tracks.isEmpty else { throw SessionMeta.MetaError.unreadable(dir) }
         log(dir, "meta.json missing or unreadable — recovered \(recovered.tracks.count) track(s)")
         return recovered
+    }
+
+    /// Shrink a finished session's PCM tracks to AAC (see `TrackFile`). Runs
+    /// once the transcript is written, or straight away when transcription is
+    /// off; a track that fails to compact stays PCM, which is only bigger.
+    private func compactTracks(in dir: URL) {
+        for track in SessionMeta.knownTracks {
+            let audio = dir.appendingPathComponent(track.file)
+            guard FileManager.default.fileExists(atPath: audio.path) else { continue }
+            if let line = TrackFile.compact(audio).logLine {
+                log(dir, "\(track.file): \(line)")
+            }
+        }
     }
 
     private func preparedEngine() async throws -> TranscriptionEngine {

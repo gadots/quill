@@ -72,9 +72,9 @@ final class SystemAudioRecorder {
         return (clock.gapFrames, clock.gapCount)
     }
 
-    /// Start capturing system audio, encoding AAC into `url` (use a .caf
-    /// extension — CAF needs no finalization pass, so a crash mid-meeting
-    /// loses nothing already written).
+    /// Start capturing system audio into `url` (a .caf) as 16-bit PCM. PCM in
+    /// CAF stays recoverable if quill dies mid-meeting: `CAFRepair` fixes the
+    /// one header field a crash leaves stale. See `TrackFile` for why not AAC.
     func start(writingTo url: URL) throws {
         guard !isRecording else { return }
 
@@ -154,15 +154,13 @@ final class SystemAudioRecorder {
     }
 
     private func makeFile(url: URL, format: AVAudioFormat) throws -> AVAudioFile {
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: format.sampleRate,
-            AVNumberOfChannelsKey: format.channelCount,
-        ]
         do {
             return try AVAudioFile(
                 forWriting: url,
-                settings: settings,
+                settings: TrackFile.recordingSettings(
+                    sampleRate: format.sampleRate,
+                    channels: format.channelCount
+                ),
                 commonFormat: format.commonFormat,
                 interleaved: format.isInterleaved
             )

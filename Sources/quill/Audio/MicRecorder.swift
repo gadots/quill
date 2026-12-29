@@ -2,8 +2,8 @@ import AVFoundation
 import Foundation
 import QuillCore
 
-/// Records the default input device to a file via AVAudioEngine, encoding AAC
-/// mono. Buffers stream straight to disk — nothing is held in memory, so
+/// Records the default input device to a file via AVAudioEngine, as 16-bit
+/// PCM mono in CAF (see `TrackFile` for why not AAC). Buffers stream straight to disk — nothing is held in memory, so
 /// session length is unbounded.
 ///
 /// With voice processing on (the default), Apple's echo canceller subtracts
@@ -109,8 +109,9 @@ final class MicRecorder: @unchecked Sendable {
     private var livenessPeak: Float = 0
     private var livenessSettled = false
 
-    /// Start capturing the mic, encoding AAC into `url` (use a .caf extension
-    /// — CAF needs no finalization pass, so a crash loses nothing written).
+    /// Start capturing the mic into `url` (a .caf). PCM in CAF stays
+    /// recoverable if quill dies before `stop`: `CAFRepair` fixes the one
+    /// header field a crash leaves stale.
     func start(writingTo url: URL) throws {
         guard !isRecording else { return }
         self.url = url
@@ -129,7 +130,7 @@ final class MicRecorder: @unchecked Sendable {
 
     // MARK: -
 
-    /// Build the engine graph, create the AAC file, and start capture. Called
+    /// Build the engine graph, create the track file, and start capture. Called
     /// once at start, and a second time (voiceProcessing: false) if the
     /// liveness check trips.
     private func attach(voiceProcessing: Bool) throws {
@@ -172,15 +173,10 @@ final class MicRecorder: @unchecked Sendable {
         clockLock.lock()
         clock = TrackClock(nominalRate: monoFormat.sampleRate, secondsPerHostTick: HostClock.secondsPerTick)
         clockLock.unlock()
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: monoFormat.sampleRate,
-            AVNumberOfChannelsKey: 1,
-        ]
         do {
             file = try AVAudioFile(
                 forWriting: url!,
-                settings: settings,
+                settings: TrackFile.recordingSettings(sampleRate: monoFormat.sampleRate, channels: 1),
                 commonFormat: monoFormat.commonFormat,
                 interleaved: monoFormat.isInterleaved
             )

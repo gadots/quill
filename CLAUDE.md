@@ -18,7 +18,7 @@ swift test                  # QuillCore only — see below
 ```
 
 Requires macOS 15+ and Xcode 16+ (`swift-tools-version:6.0`, Swift 6 language
-mode). CI runs `swift build` + `swift test` on a `macos-15` runner
+mode). CI runs `swift build` + `swift test` and the integration checks on a `macos-15-intel` runner
 (`.github/workflows/ci.yml`).
 
 **Under Swift 6, `Error` implies `Sendable`.** Every associated value in a thrown
@@ -46,8 +46,9 @@ so TCC can attribute permissions to quill when it runs as a LaunchAgent.
 
 | File | Role |
 |---|---|
-| `Audio/MicRecorder.swift` | Default input device via `AVAudioEngine` tap, AAC mono into CAF. Optional voice processing (echo cancellation) with a first-second liveness check and a raw fallback |
+| `Audio/MicRecorder.swift` | Default input device via `AVAudioEngine` tap, 16-bit PCM mono into CAF. Optional voice processing (echo cancellation) with a first-second liveness check and a raw fallback |
 | `Audio/SystemAudioRecorder.swift` | All system output via a Core Audio process tap (macOS 14.2+) through a private aggregate device |
+| `Audio/TrackFile.swift` | Recording format (PCM, crash-safe) and the post-session compaction to AAC |
 | `Audio/HostClock.swift` | mach absolute-time conversions. The one clock both tracks are stamped from |
 | `Audio/LevelMonitor.swift` | Meters every buffer after it is written: live levels for the menu bar and the silent-track alert (#6). The maths is `LevelMeter` and `SilenceMonitor` in QuillCore |
 | `RecordingSession.swift` | Owns one session folder, both recorders, the level monitor, and `meta.json` |
@@ -81,8 +82,17 @@ drop the rule and verify on the `macos-15-intel` runner.
 
 ### Invariants worth not breaking
 
-- **CAF, not m4a.** CAF needs no finalization pass, so everything written before a
-  crash is still readable. That is the whole reason the format was chosen.
+- **Record PCM in CAF; compress only once the session is done.** A crash must
+  not cost the audio already written. That holds for constant-size frames, not
+  for AAC: AAC-in-CAF needs a packet table that is written only on close, so a
+  killed session's AAC tracks read as empty (#39). Both recorders therefore
+  write 16-bit LPCM (`Audio/TrackFile.swift`), and recovery of an interrupted
+  session runs `CAFRepair` (QuillCore), which sets the `data` chunk's size to
+  the whole frames on disk. After transcription (or at stop, with
+  transcription off) `TrackFile.compact` re-encodes each track to AAC in CAF
+  beside the original and swaps it in only if it reads back at the same
+  length. Never record straight to a compressed format, and never to m4a,
+  which needs a finalization pass for any codec.
 - **`meta.json` is written at session start** with `"status": "recording"`, then
   rewritten with `"finished"` at stop. Both writes atomic.
 - **Both tracks are aligned on `mHostTime`**, not `Date()`. The callbacks already
@@ -118,7 +128,7 @@ drop the rule and verify on the `macos-15-intel` runner.
 
 `swift test` covers `QuillCore` only: segment grouping, transcript rendering and
 schema, session metadata parsing and recovery, config precedence and unknown
-keys, and the alignment maths. That is real coverage of real logic, and it is
+keys, the alignment maths, and CAF repair after an interrupted write. That is real coverage of real logic, and it is
 also the whole of the automated safety net.
 
 **It proves nothing about audio.** No test exercises `MicRecorder`,
@@ -128,8 +138,10 @@ from an environment without a Mac (or without a Swift toolchain at all), CI is
 your only compiler: land changes in small commits and let each one go green
 before building on it.
 
-`.github/workflows/mac-integration.yml` closes part of that gap on a hosted
-`macos-15` runner. It drives the real binary through the hidden `quill selftest`
+`.github/workflows/ci.yml` closes part of that gap on a hosted Mac
+(`macos-15-intel` by default; arm64 is rarely available, and
+`ci-retry.yml` re-runs a job GitHub drops without a runner and posts the
+result as a sticky PR comment). It drives the real binary through the hidden `quill selftest`
 commands (`Sources/quill/SelfTest.swift`: `record`, `transcribe`, `analyze`):
 `run` surviving failed startup checks, recovery and transcription of interrupted
 sessions, and — through a BlackHole loopback set as default input and output —

@@ -1,5 +1,7 @@
 # quill
 
+[![ci](https://github.com/gadots/quill/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/gadots/quill/actions/workflows/ci.yml)
+
 A minimal, fully local macOS meeting recorder + transcriber. One menu-bar
 click records your mic and all system audio as two separate tracks; when you
 stop, quill transcribes both on-device and writes a speaker-tagged transcript.
@@ -37,8 +39,8 @@ Each session lands in `~/Recordings/<yyyy.MM.dd-HHmm>/`:
 
 | File | Contents |
 |---|---|
-| `mic.caf` | your side (default input device, AAC) |
-| `system.caf` | everything the Mac played — the other side of the call (AAC) |
+| `mic.caf` | your side (default input device; PCM while recording, AAC once transcribed) |
+| `system.caf` | everything the Mac played — the other side of the call (PCM while recording, AAC once transcribed) |
 | `meta.json` | status, start/end timestamps, duration, per-track start offsets and measured sample rates, filled dropouts, and stretches where a track was silent for a minute or more |
 | `transcript.json` | canonical transcript — engine provenance + timed, speaker-tagged segments |
 | `transcript.md` | the same transcript rendered for reading |
@@ -137,7 +139,7 @@ quill install --uninstall
 - **Core Audio process tap** (`AudioHardwareCreateProcessTap`, macOS 14.2+) —
   system audio capture via a private aggregate device
 - **AVAudioEngine** — mic capture
-- **AVAudioFile** — streaming AAC encode into CAF
+- **AVAudioFile** — streaming PCM into CAF while recording (crash-safe), AAC once the session is done
 - **FluidAudio / Parakeet** — on-device Core ML transcription
 - **NSStatusItem** — the whole UI
 
