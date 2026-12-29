@@ -49,7 +49,8 @@ so TCC can attribute permissions to quill when it runs as a LaunchAgent.
 | `Audio/MicRecorder.swift` | Default input device via `AVAudioEngine` tap, AAC mono into CAF. Optional voice processing (echo cancellation) with a first-second liveness check and a raw fallback |
 | `Audio/SystemAudioRecorder.swift` | All system output via a Core Audio process tap (macOS 14.2+) through a private aggregate device |
 | `Audio/HostClock.swift` | mach absolute-time conversions. The one clock both tracks are stamped from |
-| `RecordingSession.swift` | Owns one session folder, both recorders, and `meta.json` |
+| `Audio/LevelMonitor.swift` | Meters every buffer after it is written: live levels for the menu bar and the silent-track alert (#6). The maths is `LevelMeter` and `SilenceMonitor` in QuillCore |
+| `RecordingSession.swift` | Owns one session folder, both recorders, the level monitor, and `meta.json` |
 
 ### The transcription path
 
@@ -84,6 +85,9 @@ the other model; `doctor` reports it as a failure.
   clock drift. `TrackAlignment` refuses any measured drift over 0.1%.
 - **A live session must never be transcribed.** The coordinator tracks the
   recording session and a claimed-set; a scan must skip both.
+- **Metering never costs a sample on disk.** Recorders write a buffer first and
+  show it to `LevelMonitor` after. Filled dropouts are metered as silence so the
+  monitor's timeline matches the file's.
 - **`run` never exits non-zero on a failed check.** The LaunchAgent uses
   `KeepAlive{SuccessfulExit: false}`, so a non-zero exit is an infinite respawn
   loop. Surface problems in the menu bar instead. `doctor` keeps its non-zero exit.
@@ -156,7 +160,7 @@ This reorders the original plan. The original put capture robustness first, to
 protect the raw data before building on it — still sound in the abstract, but
 Spanish is unusable *today*, and echo doubling is visible in the default config.
 
-**1 · P1-7 — level metering and a silent-track alert.** Continuous RMS/peak per
+**1 · P1-7 — level metering and a silent-track alert.** Done in #6. Continuous RMS/peak per
 track (100 ms windows). Feeds a meter in the menu bar and an alert when one track
 is silent for >60 s while the other has signal. Small, immediately visible, and
 it is what automatically catches the silent-track failure that a TCC/cdhash

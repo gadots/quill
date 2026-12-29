@@ -12,6 +12,10 @@ final class RecordingSession {
     private let mic = MicRecorder()
     private let system = SystemAudioRecorder()
 
+    /// Live levels and the silent-track check for both tracks (#6). Set its
+    /// `onEvent` before `start` to hear about a track going silent.
+    let levels: LevelMonitor
+
     private static let folderFormat: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "yyyy.MM.dd-HHmm"
@@ -20,8 +24,16 @@ final class RecordingSession {
     }()
 
     /// Create the session folder under `root` (yyyy.MM.dd-HHmm, suffixed on
-    /// collision) without starting capture yet.
-    init(root: URL) throws {
+    /// collision) without starting capture yet. `silenceAlertSeconds` and
+    /// `mute` exist for the self-test, which can't wait a minute or revoke a
+    /// permission on a CI runner; the daemon uses the defaults.
+    init(
+        root: URL,
+        silenceAlertSeconds: Double = SilenceMonitor.defaultAlertSeconds,
+        mute: CaptureTrack? = nil
+    ) throws {
+        levels = LevelMonitor(alertSeconds: silenceAlertSeconds)
+
         let base = Self.folderFormat.string(from: startedAt)
         var candidate = root.appendingPathComponent(base, isDirectory: true)
         var n = 2
@@ -31,6 +43,11 @@ final class RecordingSession {
         }
         try FileManager.default.createDirectory(at: candidate, withIntermediateDirectories: true)
         dir = candidate
+
+        mic.levels = levels
+        system.levels = levels
+        mic.muted = mute == .mic
+        system.muted = mute == .system
     }
 
     /// Start both tracks. If the mic fails after the system tap started, the
@@ -79,6 +96,11 @@ final class RecordingSession {
         // (#41). Recorded so a gap in a transcript can be traced to capture.
         meta["dropout_frames"] = ["mic": mic.dropouts.frames, "system": system.dropouts.frames]
         meta["dropout_count"] = ["mic": mic.dropouts.count, "system": system.dropouts.count]
+        // Stretches where a track was silent for at least the alert time,
+        // and whether the user was warned (#6). A muted system track from a
+        // permission problem shows up here even if nobody saw the alert.
+        meta["silent_stretches"] = SilenceMonitor.metaValue(levels.finish())
+        meta["silence_alert_seconds"] = levels.alertSeconds
 
         writeMeta(meta)
     }

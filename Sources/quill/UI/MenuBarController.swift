@@ -1,4 +1,5 @@
 import AppKit
+import QuillCore
 
 /// Status bar item in the top-right of the menu bar. Shows recording state at
 /// a glance and provides the only persistent control surface for the daemon
@@ -7,6 +8,12 @@ import AppKit
 final class MenuBarController {
     private let statusItem: NSStatusItem
     private let stateLabel: NSMenuItem
+    /// Live levels of both tracks while recording (#6).
+    private let levelLabel: NSMenuItem
+    /// A track silent while the other has sound (#6), with a way to fix it.
+    private let silenceLabel: NSMenuItem
+    private let silenceFix: NSMenuItem
+    private var silenceSettingsURL: URL?
     private let transcriptionLabel: NSMenuItem
     private let toggleItem: NSMenuItem
     private let menu: NSMenu
@@ -28,6 +35,20 @@ final class MenuBarController {
         stateLabel = NSMenuItem(title: "idle", action: nil, keyEquivalent: "")
         stateLabel.isEnabled = false
         menu.addItem(stateLabel)
+
+        levelLabel = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        levelLabel.isEnabled = false
+        levelLabel.isHidden = true
+        menu.addItem(levelLabel)
+
+        silenceLabel = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        silenceLabel.isEnabled = false
+        silenceLabel.isHidden = true
+        menu.addItem(silenceLabel)
+
+        silenceFix = NSMenuItem(title: "Open Settings to fix…", action: nil, keyEquivalent: "")
+        silenceFix.isHidden = true
+        menu.addItem(silenceFix)
 
         transcriptionLabel = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         transcriptionLabel.isEnabled = false
@@ -59,7 +80,8 @@ final class MenuBarController {
         )
         menu.addItem(quit)
 
-        for item in [toggleItem, openFolder, quit] {
+        silenceFix.action = #selector(silenceFixClicked)
+        for item in [toggleItem, openFolder, quit, silenceFix] {
             item.target = self
         }
 
@@ -80,6 +102,13 @@ final class MenuBarController {
     func update(recording: Bool, elapsed: String?) {
         stateLabel.title = recording ? "● recording · \(elapsed ?? "0:00")" : "idle"
         toggleItem.title = recording ? "Stop recording" : "Start recording"
+        if !recording {
+            levelLabel.isHidden = true
+            showSilence(nil)
+            statusItem.button?.title = ""
+            statusItem.button?.toolTip =
+                problems.isEmpty ? nil : problems.map(\.summary).joined(separator: "\n")
+        }
         // Recording beats a standing problem for the icon tint; the problem
         // rows stay in the menu either way.
         statusItem.button?.contentTintColor =
@@ -130,6 +159,37 @@ final class MenuBarController {
         statusItem.button?.toolTip = problems.map(\.summary).joined(separator: "\n")
     }
 
+    /// Draw both tracks' current levels: one bar each next to the feather
+    /// (mic first, then system), and a wider pair in the menu. Call several
+    /// times a second while recording. A dead track shows a dot, not a bar,
+    /// so "quiet" and "nothing at all" look different at a glance.
+    func updateLevels(mic: Float, system: Float) {
+        let warn = silenceLabel.isHidden ? "" : "⚠"
+        let title = " \(warn)\(LevelDisplay.glyph(peak: mic))\(LevelDisplay.glyph(peak: system))"
+        statusItem.button?.attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)]
+        )
+        statusItem.button?.toolTip = "me \(Self.dbLabel(mic)) · them \(Self.dbLabel(system))"
+        levelLabel.title = "me \(LevelDisplay.bar(peak: mic))   them \(LevelDisplay.bar(peak: system))"
+        levelLabel.isHidden = false
+    }
+
+    /// Show or clear the silent-track warning. `settingsURL` is the Privacy
+    /// pane that usually fixes it.
+    func showSilence(_ message: String?, settingsURL: URL? = nil) {
+        silenceLabel.title = message.map { "⚠ \($0)" } ?? ""
+        silenceLabel.isHidden = message == nil
+        silenceSettingsURL = message == nil ? nil : settingsURL
+        silenceFix.isHidden = silenceSettingsURL == nil
+    }
+
+    private static func dbLabel(_ peak: Float) -> String {
+        peak < TrackLevels.digitalSilencePeak
+            ? "silent"
+            : "\(Int(LevelDisplay.dbfs(peak).rounded())) dBFS"
+    }
+
     /// Show transcription progress/failure as a second status line in the
     /// menu; nil hides it. Independent of recording state — a new recording
     /// can run while the last one transcribes.
@@ -163,6 +223,11 @@ final class MenuBarController {
     @objc private func problemClicked(_ sender: NSMenuItem) {
         guard problems.indices.contains(sender.tag) else { return }
         problems[sender.tag].openSettings()
+    }
+
+    @objc private func silenceFixClicked() {
+        guard let silenceSettingsURL else { return }
+        NSWorkspace.shared.open(silenceSettingsURL)
     }
 
     @objc private func toggleClicked() { onToggle?() }

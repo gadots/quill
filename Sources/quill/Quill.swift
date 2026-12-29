@@ -88,6 +88,11 @@ final class AppController {
     private let transcription = TranscriptionCoordinator()
     private var session: RecordingSession?
     private var ticker: Timer?
+    /// Redraws the level meters. Faster than the elapsed-time ticker so the
+    /// meter looks live, and in the common run-loop modes so it keeps moving
+    /// while the menu is open.
+    private var meterTicker: Timer?
+    static let meterInterval: TimeInterval = 0.2
 
     init(root: URL, checks: [Check] = []) {
         self.root = root
@@ -124,6 +129,9 @@ final class AppController {
     private func startSession() {
         do {
             let newSession = try RecordingSession(root: root)
+            newSession.levels.onEvent = { event in
+                Task { @MainActor [weak self] in self?.handleSilence(event) }
+            }
             try newSession.start()
             session = newSession
             let dir = newSession.dir
@@ -139,6 +147,11 @@ final class AppController {
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        let meter = Timer(timeInterval: Self.meterInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.drawLevels() }
+        }
+        RunLoop.main.add(meter, forMode: .common)
+        meterTicker = meter
     }
 
     private func stopSession() {
@@ -151,6 +164,8 @@ final class AppController {
         self.session = nil
         ticker?.invalidate()
         ticker = nil
+        meterTicker?.invalidate()
+        meterTicker = nil
         menuBar.update(recording: false, elapsed: nil)
 
         let dir = session.dir
@@ -181,6 +196,62 @@ final class AppController {
             recording: true,
             elapsed: Self.format(Date().timeIntervalSince(session.startedAt))
         )
+    }
+
+    private func drawLevels() {
+        guard let session else { return }
+        let peaks = session.levels.takeDisplayPeaks()
+        menuBar.updateLevels(mic: peaks[.mic] ?? 0, system: peaks[.system] ?? 0)
+    }
+
+    /// A track went silent while the other has sound, or came back (#6).
+    /// The menu row stays while the alert stands; the notification fires once
+    /// per silent stretch, because the user may not be looking at the menu.
+    private func handleSilence(_ event: SilenceMonitor.Event) {
+        guard let session else { return }
+        switch event {
+        case .silent(let track, _):
+            let alert = Self.silenceAlert(track, seconds: session.levels.alertSeconds)
+            menuBar.showSilence(alert.menu, settingsURL: Problem.settingsPane(for: alert.check))
+            notifyUser(title: alert.title, body: alert.body)
+        case .resumed:
+            // The other track may still be alerting.
+            if let other = session.levels.alerting.sorted().first {
+                let alert = Self.silenceAlert(other, seconds: session.levels.alertSeconds)
+                menuBar.showSilence(alert.menu, settingsURL: Problem.settingsPane(for: alert.check))
+            } else {
+                menuBar.showSilence(nil)
+            }
+        }
+    }
+
+    /// The words for a silent-track alert. `check` names the doctor check
+    /// whose Settings pane usually fixes it.
+    static func silenceAlert(
+        _ track: CaptureTrack,
+        seconds: Double
+    ) -> (menu: String, title: String, body: String, check: String) {
+        let duration = seconds >= 60 && seconds.truncatingRemainder(dividingBy: 60) == 0
+            ? "\(Int(seconds / 60)) min"
+            : "\(Int(seconds)) s"
+        switch track {
+        case .system:
+            return (
+                menu: "No system audio for \(duration) — others may not be recorded",
+                title: "quill — no sound from the meeting",
+                body: "System audio has been silent for \(duration) while your mic has sound. "
+                    + "If others are speaking, check Screen & System Audio Recording in Privacy & Security.",
+                check: "system audio"
+            )
+        case .mic:
+            return (
+                menu: "No mic audio for \(duration) — you may not be recorded",
+                title: "quill — no sound from your microphone",
+                body: "The microphone has been silent for \(duration) while system audio has sound. "
+                    + "Check the input device and Microphone access in Privacy & Security.",
+                check: "microphone"
+            )
+        }
     }
 
     private func openFolder() {

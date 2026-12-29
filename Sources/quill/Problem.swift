@@ -18,7 +18,9 @@ struct Problem {
         settingsURL = Self.settingsPane(for: check.name)
     }
 
-    private static func settingsPane(for checkName: String) -> URL? {
+    /// Also used by the silent-track alert (#6), which points at the same
+    /// panes as the startup checks.
+    static func settingsPane(for checkName: String) -> URL? {
         let anchor: String
         switch checkName {
         case "microphone": anchor = "Privacy_Microphone"
