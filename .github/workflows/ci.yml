@@ -326,6 +326,101 @@ jobs:
           check "control: no alerted stretch in meta"   "jq -e '[.silent_stretches[][] | select(.alerted)] | length == 0' '$M' >/dev/null"
           exit $fail
 
+      # #8: a track restarted mid-session goes on in a new numbered segment.
+      # Nothing can be unplugged on a VM, so --simulate-change drives the same
+      # restart path a device change does: mic at 9 s, system at 17 s. Both
+      # tracks must end with two segments marked recovered, the clicks must
+      # still line up across the segments, no silence alert may fire over the
+      # gaps, and the transcript must hold the words from before and after.
+      - name: "restart: a track restarted mid-session continues in a new segment (#8)"
+        id: restart
+        if: ${{ !cancelled() && steps.loopback.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          R="$WORK/restart"; mkdir -p "$R"
+          "$QUILL" selftest record --root "$R" --seconds 32 --simulate-change mic@9 --simulate-change system@17 \
+            >"$WORK/restart.out" 2>"$WORK/restart.err" &
+          pid=$!
+          S=""
+          for _ in $(seq 1 40); do
+            S=$(head -n1 "$WORK/restart.out" 2>/dev/null || true)
+            [ -n "$S" ] && [ -f "$S/meta.json" ] && break
+            sleep 0.5
+          done
+          [ -n "$S" ] && [ -f "$S/meta.json" ] || { "$GITHUB_WORKSPACE/.github/scripts/diagnose-stuck.sh" "$pid" "$R" "$WORK/restart"; echo "::error::recording never started"; exit 1; }
+          afplay "$WORK/fixtures/me.aiff"
+          afplay "$WORK/fixtures/clicks.wav"
+          afplay "$WORK/fixtures/them.aiff"
+          wait "$pid"
+          cat "$WORK/restart.err"
+          echo "final meta.json:"; cat "$S/meta.json"
+          ls -l "$S"
+          fail=0
+          check() { if eval "$2"; then echo "✓ $1"; else echo "::error::$1"; fail=1; fi; }
+          M="$S/meta.json"
+          check "mic has two segments"            "jq -e '.segments.mic | map(.file) == [\"mic.caf\", \"mic-002.caf\"]' '$M' >/dev/null"
+          check "system has two segments"         "jq -e '.segments.system | map(.file) == [\"system.caf\", \"system-002.caf\"]' '$M' >/dev/null"
+          check "both tracks marked recovered"    "jq -e '.track_status == {\"mic\": \"recovered\", \"system\": \"recovered\"}' '$M' >/dev/null"
+          check "the cut is recorded"             "jq -e '.interruptions.mic[0].reason == \"selftest\" and (.interruptions.mic[0].recovered_ms != null)' '$M' >/dev/null"
+          check "second mic segment starts later" "jq -e '.segments.mic[1].start_offset_ms > .segments.mic[0].end_offset_ms' '$M' >/dev/null"
+          check "no silence alert over the gaps"  "! grep -q 'silence alert' '$WORK/restart.err'"
+          "$QUILL" selftest analyze --session "$S" --min-pairs 6 --report "$WORK/restart-alignment.json" || fail=1
+          "$QUILL" selftest transcribe --root "$R" || fail=1
+          cat "$S/transcribe.log"; cat "$S/transcript.md" || true
+          check "words before the cut, as me"     "jq -r '.segments[]|select(.speaker==\"me\").text' '$S/transcript.json' | grep -qi pizzas"
+          check "words after the cut, as me"      "jq -r '.segments[]|select(.speaker==\"me\").text' '$S/transcript.json' | grep -qi budget"
+          check "words after the cut, as them"    "jq -r '.segments[]|select(.speaker==\"them\").text' '$S/transcript.json' | grep -qi budget"
+          check "after-cut words come later"      "jq -e '([.segments[]|select(.speaker==\"me\" and (.text|test(\"budget\";\"i\")))][0].start_ms) > ([.segments[]|select(.speaker==\"me\" and (.text|test(\"pizza\";\"i\")))][0].start_ms)' '$S/transcript.json' >/dev/null"
+          check "all segments compacted"          "! grep -q 'compaction failed' '$S/transcribe.log'"
+          exit $fail
+
+      # #8 for real: switch the default input and output from BlackHole 2ch to
+      # BlackHole 16ch and back while recording. The mic must follow the
+      # default input into new segments, clicks played after each switch must
+      # reach both tracks and still line up, and nothing may raise a silence
+      # alert. Device switching is what a VM can come closest to AirPods with.
+      - name: "devices: switching input and output mid-session keeps both tracks recording (#8)"
+        id: devices
+        if: ${{ !cancelled() && steps.loopback.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          if ! SwitchAudioSource -a -t input | grep -q "BlackHole 16ch"; then
+            echo "::warning::BlackHole 16ch is not installed; skipped"; exit 0
+          fi
+          python3 "$GITHUB_WORKSPACE/.github/scripts/make_clicks.py" "$WORK/fixtures/clicks5.wav" 5
+          R="$WORK/devices"; mkdir -p "$R"
+          "$QUILL" selftest record --root "$R" --seconds 42 >"$WORK/devices.out" 2>"$WORK/devices.err" &
+          pid=$!
+          S=""
+          for _ in $(seq 1 40); do
+            S=$(head -n1 "$WORK/devices.out" 2>/dev/null || true)
+            [ -n "$S" ] && [ -f "$S/meta.json" ] && break
+            sleep 0.5
+          done
+          [ -n "$S" ] && [ -f "$S/meta.json" ] || { "$GITHUB_WORKSPACE/.github/scripts/diagnose-stuck.sh" "$pid" "$R" "$WORK/devices"; echo "::error::recording never started"; exit 1; }
+          switch() {
+            SwitchAudioSource -t output -s "$1"; SwitchAudioSource -t input -s "$1"
+            echo "switched to $1: output $(SwitchAudioSource -c -t output), input $(SwitchAudioSource -c -t input)"
+          }
+          afplay "$WORK/fixtures/clicks5.wav"
+          switch "BlackHole 16ch"; sleep 3
+          afplay "$WORK/fixtures/clicks5.wav"
+          switch "BlackHole 2ch"; sleep 3
+          afplay "$WORK/fixtures/clicks5.wav"
+          wait "$pid"
+          switch "BlackHole 2ch" >/dev/null
+          cat "$WORK/devices.err"
+          echo "final meta.json:"; cat "$S/meta.json"
+          ls -l "$S"
+          fail=0
+          check() { if eval "$2"; then echo "✓ $1"; else echo "::error::$1"; fail=1; fi; }
+          M="$S/meta.json"
+          check "the mic saw the input move"      "grep -q 'mic: default input moved' '$WORK/devices.err'"
+          check "the mic followed it: 3 segments" "jq -e '(.segments.mic | length) >= 3' '$M' >/dev/null"
+          check "no silence alert"                "! grep -q 'silence alert' '$WORK/devices.err'"
+          check "neither track incomplete"        "jq -e '[.track_status[] | select(. == \"incomplete\")] | length == 0' '$M' >/dev/null"
+          echo "system segments: $(jq -c '[.segments.system[].file]' "$M"), status: $(jq -c '.track_status' "$M")"
+          "$QUILL" selftest analyze --session "$S" --min-pairs 10 --report "$WORK/devices-alignment.json" || fail=1
+          exit $fail
+
       # kill -9 mid-recording: what was written must still be readable, the
       # session must still be marked recording, and the launch-time scan must
       # recover and transcribe it.
@@ -376,6 +471,13 @@ jobs:
             echo "| Capture on both tracks, meta.json lifecycle, alignment ±50 ms | ${{ steps.alignment.outcome }} |"
             echo "| kill -9 mid-recording recovered | ${{ steps.crash.outcome }} |"
             echo "| Muted track raises the silence alert, unmuted session doesn't (#6) | ${{ steps.silence.outcome }} |"
+            echo "| Restarted tracks continue in new segments, aligned and transcribed (#8) | ${{ steps.restart.outcome }} |"
+            echo "| Switching input and output devices mid-session (#8) | ${{ steps.devices.outcome }} |"
+            for name in restart-alignment devices-alignment; do
+              if [ -f "$WORK/$name.json" ]; then
+                echo; echo "### $name"; echo '```json'; cat "$WORK/$name.json"; echo '```'
+              fi
+            done
             if [ -f "$WORK/alignment.json" ]; then
               echo
               echo "### Alignment report"

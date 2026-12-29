@@ -41,6 +41,7 @@ Each session lands in `~/Recordings/<yyyy.MM.dd-HHmm>/`:
 |---|---|
 | `mic.caf` | your side (default input device; PCM while recording, AAC once transcribed) |
 | `system.caf` | everything the Mac played — the other side of the call (PCM while recording, AAC once transcribed) |
+| `mic-002.caf`, `system-002.caf`, … | only when a track had to restart mid-meeting (headphones connected, the input device changed, the Mac slept): the audio after the cut |
 | `meta.json` | status, start/end timestamps, duration, per-track start offsets and measured sample rates, filled dropouts, and stretches where a track was silent for a minute or more |
 | `transcript.json` | canonical transcript — engine provenance + timed, speaker-tagged segments |
 | `transcript.md` | the same transcript rendered for reading |
@@ -51,6 +52,14 @@ each recorder reports the sample rate its device actually delivered. The
 transcript merge uses both — the start offset to line the tracks up, and
 nominal ÷ measured to undo the drift that builds up between two independent
 hardware clocks over a long meeting.
+
+When a device changes mid-meeting (AirPods connect, the default input
+moves, the Mac wakes from sleep) or a track simply stops delivering audio, quill
+notices within a few seconds, restarts that track on the current device and
+carries on in a new numbered file. Audio already written is never touched.
+`meta.json` lists every file with its offset and records each cut, the
+transcript keeps the gap between them, and the menu bar says so while a track
+is reconnecting or if it can't be restarted.
 
 Two tracks on purpose: speech models do better on clean single-source audio,
 and mic-vs-system is free two-party diarization — `me` vs `them` with no
@@ -167,4 +176,6 @@ quill install --uninstall
 quill started as a fork of
 [humanitas-labs/quill](https://github.com/humanitas-labs/quill) and is now
 developed independently. The original code is used under its MIT license (see
-`LICENSE`).
+`LICENSE`). The recovery from device changes mid-meeting (#8) is a
+port of upstream's route-change recovery (`8c46659`): its design and tests,
+rewritten on this fork's code.

@@ -51,7 +51,9 @@ so TCC can attribute permissions to quill when it runs as a LaunchAgent.
 | `Audio/TrackFile.swift` | Recording format (PCM, crash-safe) and the post-session compaction to AAC |
 | `Audio/HostClock.swift` | mach absolute-time conversions. The one clock both tracks are stamped from |
 | `Audio/LevelMonitor.swift` | Meters every buffer after it is written: live levels for the menu bar and the silent-track alert (#6). The maths is `LevelMeter` and `SilenceMonitor` in QuillCore |
-| `RecordingSession.swift` | Owns one session folder, both recorders, the level monitor, and `meta.json` |
+| `Audio/SegmentWriter.swift` | One segment's file, `TrackClock` and telemetry, bound together. Callbacks capture the writer, never the recorder, so a late callback can't reach the next segment. Also the `TrackRecorder` protocol both recorders implement |
+| `Audio/AudioDevices.swift`, `Audio/ControlQueue.swift` | Default-device reads and property listeners; the per-recorder serial queue with a 5 s limit on every Core Audio graph call (#8) |
+| `RecordingSession.swift` | Owns one session folder, both recorders, the level monitor, `meta.json`, and each track's health: a `TrackHealthMachine` (QuillCore) per track and a one-second watchdog that restarts a stalled track into the next numbered segment (#8) |
 
 ### The transcription path
 
@@ -124,6 +126,19 @@ drop the rule and verify on the `macos-15-intel` runner.
 - **Metering never costs a sample on disk.** Recorders write a buffer first and
   show it to `LevelMonitor` after. Filled dropouts are metered as silence so the
   monitor's timeline matches the file's.
+- **A restarted track continues in a new file; nothing written is
+  reopened (#8).** Segments are `mic.caf`, `mic-002.caf`, … Each has its own
+  `TrackClock`, offset and measured rate in `meta.json` `segments`, all on the
+  timeline `start_offset_ms` always used (zero = the earliest first buffer),
+  so the transcript merge keeps the gap. The `files`/`start_offset_ms`/rate
+  keys still describe each track's first segment for older readers. The
+  "recording" meta.json is rewritten when a new segment gets its first audio,
+  so a crash after a restart still places it. A recorder's start/stop is one
+  segment; recovery policy lives in `TrackHealthMachine`, not the recorders.
+  A device change *forces* a restart (an engine still running on the old
+  input passes every callback check); a route notification restarts only if
+  callbacks stopped. The gap before a segment is metered as silence so
+  `SilenceMonitor`'s timeline keeps up with the session.
 - **`run` never exits non-zero on a failed check.** The LaunchAgent uses
   `KeepAlive{SuccessfulExit: false}`, so a non-zero exit is an infinite respawn
   loop. Surface problems in the menu bar instead. `doctor` keeps its non-zero exit.
@@ -163,9 +178,12 @@ commands (`Sources/quill/SelfTest.swift`: `record`, `transcribe`, `analyze`):
 sessions, and — through a BlackHole loopback set as default input and output —
 capture on both tracks, the `meta.json` lifecycle, click alignment within ±50 ms
 and `kill -9` recovery. The onset and level maths is in `QuillCore`
-(`SignalAnalysis`) and unit-tested. What a VM can't show stays manual: real
-microphones and speakers, TCC prompts and a denied mic, acoustic echo, and
-device switching.
+(`SignalAnalysis`) and unit-tested. Track restarts (#8) are checked two ways:
+`selftest record --simulate-change mic@9` drives the restart path on demand,
+and a second BlackHole (16ch) lets CI switch the default input and output
+mid-session. What a VM can't show stays manual: real microphones and
+speakers, TCC prompts and a denied mic, acoustic echo, and Bluetooth
+headsets (AirPods switching profiles).
 
 Highest-risk unexercised code, in order:
 
@@ -233,12 +251,12 @@ A sturdier variant correlates energy envelopes to estimate echo delay and gain
 instead of deciding on text alone. Depends on the alignment fix being verified.
 
 **4 · The rest of Phase 2 — capture robustness.**
-- **P1-4** Data races. `MicRecorder` is `@unchecked Sendable` and mutates `file`
-  and the clock counters from the tap callback while main reads and nils them.
-  `fallBackToRaw()` dispatches to main from inside the callback and deletes the
-  file while the callback may still be writing it. Give an `AudioWriter` sole
-  ownership of the `AVAudioFile`; callbacks hand it buffers. The compiler does not
-  catch this because the Core Audio block is not `@Sendable`.
+- **P1-4** Data races (#9). Mostly closed by #8: `SegmentWriter` owns each
+  segment's `AVAudioFile` and clock behind locks, callbacks capture the
+  writer rather than the recorder, and the voice-processing fallback runs on
+  the recorder's control queue after teardown, so it no longer deletes a file
+  a callback may be writing. What remains is that the encode and disk write
+  still run on the capture thread (P1-5).
 - **P1-5** No dropout accounting. Encode and disk write happen on the capture
   callback; a stall silently loses buffers and a failed write prints one stderr
   line and continues. Ring buffer plus counters surfaced in the menu bar and
@@ -248,9 +266,9 @@ instead of deciding on text alone. Depends on the alignment fix being verified.
   `NSWorkspace.willSleepNotification`, and the tap format is read once and
   captured in the IO proc — a sample-rate change makes the buffer list mismatch
   the format. Close the current file cleanly, open a new segment, record the cut
-  in `meta.json`. Tracked as #8. Upstream already solved this in `8c46659`
-  (watchdog, numbered segments, metadata v2); port its design and tests onto
-  our layout rather than cherry-picking it (see "Upstream" below).
+  in `meta.json`. Done in #8: a port of upstream `8c46659` (watchdog,
+  numbered segments, per-segment metadata) onto our layout, see the capture
+  path and invariants above.
 - **P1-8** Honest failure. When the raw mic fallback fails, the session continues
   with no mic track and says so only on stderr.
 
@@ -281,7 +299,7 @@ Upstream had 13 commits we lack as of `aad60f9` (merge base `855869e`):
 
 | Upstream commit | What it is | Decision |
 |---|---|---|
-| `8c46659` | macOS route-change recovery: AirPods/Bluetooth churn silently stopped the mic 28 min into a 36 min meeting; watchdog restarts the track into a new segment, metadata v2, degraded states in the menu bar | **Port** as #8, after #42 (#39) and #44 (#40) land. Reimplement on our files: `CaptureHealth`'s pure logic goes in `QuillCore` with its tests; segments must fit #39's PCM tracks + repair and #41's dropout padding and `rateScale` |
+| `8c46659` | macOS route-change recovery: AirPods/Bluetooth churn silently stopped the mic 28 min into a 36 min meeting; watchdog restarts the track into a new segment, metadata v2, degraded states in the menu bar | **Ported** in #8: `CaptureHealth`'s reducer is in `QuillCore` with its tests; segments fit #39's PCM tracks and repair and #41's dropout padding and `rateScale`. Our additions: a device change forces a restart, a degraded track keeps retrying every 30 s, and #6's silence alert replaces upstream's exact-silence diagnostic. Metadata keeps our schema plus `segments`, `track_status`, `interruptions` rather than upstream's v2 |
 | `9f00df5` | Repo reorg into `macos/`, `windows/`, `linux/` | **Skip.** Moves every file and conflicts with every open PR and the CI paths. Only worth it if quill ships on another OS, which is not on the roadmap |
 | `69ad1b4`, `f4e7c38`, `3d8f1e8` | Windows capture probe (Rust) | **Skip.** macOS only |
 | `aeb4ab6` | `.swift-format` config + reformat of 4 files | **Skip the commit, adopt the idea later**: one reformat of all sources when no PRs are open (#48) |

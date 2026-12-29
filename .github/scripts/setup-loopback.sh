@@ -19,6 +19,9 @@ QUILL_BIN="$1"
 
 echo "::group::Install BlackHole and SwitchAudioSource"
 brew install --cask blackhole-2ch
+# A second loopback for the device-switching check (#8). Optional: that check
+# skips with a warning without it.
+brew install --cask blackhole-16ch || echo "::warning::blackhole-16ch didn't install"
 brew install switchaudio-osx
 # coreaudiod only loads HAL plug-ins at start.
 sudo killall coreaudiod || true

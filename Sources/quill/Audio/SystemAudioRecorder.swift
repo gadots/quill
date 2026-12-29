@@ -8,14 +8,22 @@ import QuillCore
 /// process's output to stereo and hands us buffers through a private aggregate
 /// device. First use triggers the one-time "System Audio Recording" TCC prompt
 /// and lights the purple recording indicator while active.
-final class SystemAudioRecorder {
+///
+/// One start/stop pair is one segment (#8): each start builds a fresh tap and
+/// aggregate, each stop destroys them. The tap's format is read once per
+/// segment and the IO proc writes in it, so when a device change alters it
+/// (AirPods switching to their call profile drop the rate) the segment is
+/// wrong from that moment; a listener on the tap's format reports that, and
+/// the session restarts into the next numbered file. Default-output changes
+/// are reported too; they restart the track only if its callbacks stop.
+final class SystemAudioRecorder: TrackRecorder, @unchecked Sendable {
     enum RecorderError: Error, CustomStringConvertible {
         case tapCreationFailed(OSStatus)
         case tapFormatUnreadable(OSStatus)
         case aggregateCreationFailed(OSStatus)
         case ioProcCreationFailed(OSStatus)
         case deviceStartFailed(OSStatus)
-        case fileCreationFailed(Error)
+        case fileCreationFailed(String)
 
         var description: String {
             switch self {
@@ -30,54 +38,61 @@ final class SystemAudioRecorder {
         }
     }
 
+    let track = CaptureTrack.system
+    var levels: LevelMonitor?
+    var muted = false
+    var onEvent: (@Sendable (RecorderEvent) -> Void)?
+
+    private let control = ControlQueue(label: "com.digimata.quill.system-control")
+    private let ioQueue = DispatchQueue(label: "com.digimata.quill.system-tap")
+    /// The running segment, readable without the control queue.
+    private let active = Locked<SegmentWriter?>(nil)
+
+    // Everything below is touched only on the control queue.
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var procID: AudioDeviceIOProcID?
-    private var file: AVAudioFile?
-
-    /// Shown every buffer after it is written, for the live meter and the
-    /// silent-track check (#6). Set before `start`.
-    var levels: LevelMonitor?
-    /// Self-test only: write silence in place of every captured buffer — the
-    /// shape of a denied Screen & System Audio Recording permission.
-    var muted = false
-    private let queue = DispatchQueue(label: "com.digimata.quill.system-tap")
-    private(set) var isRecording = false
-
-    /// Capture-clock observations, on the same host clock as the mic track.
-    /// Written from the IO proc's queue, read on main at stop.
-    private let clockLock = NSLock()
-    private var clock = TrackClock()
-    private(set) var nominalSampleRate: Double = 0
-
-    /// Host time of the first captured buffer — this track's true start.
-    var firstHostTime: UInt64? {
-        clockLock.lock()
-        defer { clockLock.unlock() }
-        return clock.firstHostTime
-    }
-
-    /// Frames per second the tap actually delivered, or nil if too little
-    /// audio was captured to tell.
-    var measuredSampleRate: Double? {
-        clockLock.lock()
-        defer { clockLock.unlock() }
-        return clock.measuredRate
-    }
-
-    /// Silence inserted where the tap skipped audio (#41), and how many holes.
-    var dropouts: (frames: Int64, count: Int) {
-        clockLock.lock()
-        defer { clockLock.unlock() }
-        return (clock.gapFrames, clock.gapCount)
-    }
+    private var format: AVAudioFormat?
+    private var outputDevice: AudioObjectID?
+    private var listeners: [AudioDevices.Listener] = []
+    /// End of the last segment's audio, for the next segment's gap.
+    private var lastEndHost: UInt64?
 
     /// Start capturing system audio into `url` (a .caf) as 16-bit PCM. PCM in
     /// CAF stays recoverable if quill dies mid-meeting: `CAFRepair` fixes the
     /// one header field a crash leaves stale. See `TrackFile` for why not AAC.
     func start(writingTo url: URL) throws {
-        guard !isRecording else { return }
+        try control.run { [self] in
+            guard procID == nil else { return }
+            do {
+                try attach(url: url)
+            } catch {
+                cleanup()
+                throw error
+            }
+        }
+    }
 
+    /// Stop capturing and close the file. Idempotent. If Core Audio doesn't
+    /// let go within the time limit, closes the file without it.
+    func stop() -> CaptureSegment? {
+        let writer = active.value
+        do {
+            return try control.run { [self] in teardown() }
+        } catch {
+            FileHandle.standardError.write(Data("system: \(error) stopping the tap — segment closed without it\n".utf8))
+            active.value = nil
+            return writer?.finish()
+        }
+    }
+
+    func current() -> SegmentWriter.Snapshot? {
+        active.value?.snapshot()
+    }
+
+    // MARK: - control queue
+
+    private func attach(url: URL) throws {
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
         description.name = "quill system tap"
         description.isPrivate = true
@@ -88,34 +103,86 @@ final class SystemAudioRecorder {
         guard status == noErr else { throw RecorderError.tapCreationFailed(status) }
         tapID = newTapID
 
+        let format = try tapStreamFormat()
+        self.format = format
+        try createAggregateDevice(tapUUID: description.uuid)
+        let file: AVAudioFile
         do {
-            let format = try tapStreamFormat()
-            nominalSampleRate = format.sampleRate
-            clockLock.lock()
-            clock = TrackClock(nominalRate: format.sampleRate, secondsPerHostTick: HostClock.secondsPerTick)
-            clockLock.unlock()
-            try createAggregateDevice(tapUUID: description.uuid)
-            file = try makeFile(url: url, format: format)
-            try installIOProc(format: format)
+            file = try AVAudioFile(
+                forWriting: url,
+                settings: TrackFile.recordingSettings(sampleRate: format.sampleRate, channels: format.channelCount),
+                commonFormat: format.commonFormat,
+                interleaved: format.isInterleaved
+            )
         } catch {
-            cleanup()
-            throw error
+            throw RecorderError.fileCreationFailed("\(error)")
         }
+        let writer = SegmentWriter(
+            track: .system,
+            file: file,
+            url: url,
+            format: format,
+            levels: levels,
+            muted: muted,
+            precedingEndHost: lastEndHost
+        )
+        try installIOProc(format: format, writer: writer)
+        active.value = writer
+        outputDevice = AudioDevices.defaultDevice(.output)
+        observe(format: format)
 
-        isRecording = true
+        FileHandle.standardError.write(Data(
+            "system: segment \(url.lastPathComponent) output=\(AudioDevices.name(of: outputDevice)) tap=\(format)\n".utf8
+        ))
     }
 
-    /// Stop capturing and finalize the file. Idempotent.
-    func stop() {
-        guard isRecording else { return }
-        isRecording = false
+    /// Watch the tap's own format and the default output.
+    private func observe(format: AVAudioFormat) {
+        let queue = control.queue
+        let rate = format.sampleRate
+        let channels = format.channelCount
+        if let listener = AudioDevices.Listener(
+            selector: kAudioTapPropertyFormat,
+            object: tapID,
+            queue: queue,
+            handler: { [weak self] in
+                guard let self, self.procID != nil,
+                      let now = try? self.tapStreamFormat(),
+                      now.sampleRate != rate || now.channelCount != channels
+                else { return }
+                FileHandle.standardError.write(Data("system: tap format changed to \(now)\n".utf8))
+                self.onEvent?(.deviceChanged("tap_format_changed"))
+            }
+        ) {
+            listeners.append(listener)
+        }
+        if let listener = AudioDevices.Listener(
+            selector: kAudioHardwarePropertyDefaultOutputDevice,
+            queue: queue,
+            handler: { [weak self] in
+                guard let self, self.procID != nil else { return }
+                let now = AudioDevices.defaultDevice(.output)
+                guard now != self.outputDevice else { return }
+                self.outputDevice = now
+                FileHandle.standardError.write(Data("system: default output moved to \(AudioDevices.name(of: now))\n".utf8))
+                self.onEvent?(.route("output_device_changed"))
+            }
+        ) {
+            listeners.append(listener)
+        }
+    }
+
+    private func teardown() -> CaptureSegment? {
+        guard procID != nil else { return nil }
         if let procID, aggregateID != kAudioObjectUnknown {
             AudioDeviceStop(aggregateID, procID)
         }
         cleanup()
+        let segment = active.value?.finish()
+        if let end = segment?.endHostTime { lastEndHost = end }
+        active.value = nil
+        return segment
     }
-
-    // MARK: -
 
     private func tapStreamFormat() throws -> AVAudioFormat {
         var address = AudioObjectPropertyAddress(
@@ -153,57 +220,27 @@ final class SystemAudioRecorder {
         aggregateID = newAggregateID
     }
 
-    private func makeFile(url: URL, format: AVAudioFormat) throws -> AVAudioFile {
-        do {
-            return try AVAudioFile(
-                forWriting: url,
-                settings: TrackFile.recordingSettings(
-                    sampleRate: format.sampleRate,
-                    channels: format.channelCount
-                ),
-                commonFormat: format.commonFormat,
-                interleaved: format.isInterleaved
-            )
-        } catch {
-            throw RecorderError.fileCreationFailed(error)
-        }
-    }
-
-    private func installIOProc(format: AVAudioFormat) throws {
-        var status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, queue) {
+    private func installIOProc(format: AVAudioFormat, writer: SegmentWriter) throws {
+        // A buffer list shaped for another format (the tap changed under a
+        // running IO proc) must not be written as if it were this one.
+        let expectedBuffers = format.isInterleaved ? 1 : Int(format.channelCount)
+        var status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, ioQueue) {
             [weak self] _, inInputData, inInputTime, _, _ in
-            guard let self, let file = self.file else { return }
-            guard let buffer = AVAudioPCMBuffer(
-                pcmFormat: format,
-                bufferListNoCopy: inInputData,
-                deallocator: nil
-            ) else { return }
+            guard UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inInputData)).count
+                == expectedBuffers,
+                let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: inInputData, deallocator: nil)
+            else { return }
             // The stamp the HAL already hands us, on the same clock the mic
             // tap is stamped from — far tighter than reading the wall clock
             // here, which trails by the buffer duration plus scheduling.
-            let host = HostClock.hostTime(of: inInputTime)
-            let sample = HostClock.sampleTime(of: inInputTime)
-            self.clockLock.lock()
-            let gap = self.clock.record(hostTime: host, sampleTime: sample, frames: Int64(buffer.frameLength))
-            self.clockLock.unlock()
-            do {
-                // Keep the file on the device's timeline: a cycle the IO proc
-                // missed becomes silence instead of vanishing (#41).
-                if gap > 0 {
-                    try Silence.write(frames: gap, format: format, to: file)
-                    Silence.log(track: "system", frames: gap, rate: format.sampleRate)
-                    self.levels?.feedSilence(.system, frames: gap, format: format)
-                }
-                if self.muted {
-                    let frames = Int64(buffer.frameLength)
-                    try Silence.write(frames: frames, format: format, to: file)
-                    self.levels?.feedSilence(.system, frames: frames, format: format)
-                } else {
-                    try file.write(from: buffer)
-                    self.levels?.feed(.system, buffer: buffer)
-                }
-            } catch {
+            let error = writer.write(
+                buffer,
+                hostTime: HostClock.hostTime(of: inInputTime),
+                sampleTime: HostClock.sampleTime(of: inInputTime)
+            )
+            if let error, let self {
                 FileHandle.standardError.write(Data("system track write failed: \(error)\n".utf8))
+                self.onEvent?(.writeFailed(error))
             }
         }
         guard status == noErr, let procID else { throw RecorderError.ioProcCreationFailed(status) }
@@ -213,6 +250,8 @@ final class SystemAudioRecorder {
     }
 
     private func cleanup() {
+        for listener in listeners { listener.remove() }
+        listeners = []
         if let procID, aggregateID != kAudioObjectUnknown {
             AudioDeviceDestroyIOProcID(aggregateID, procID)
         }
@@ -225,6 +264,7 @@ final class SystemAudioRecorder {
             AudioHardwareDestroyProcessTap(tapID)
             tapID = AudioObjectID(kAudioObjectUnknown)
         }
-        file = nil
+        format = nil
+        outputDevice = nil
     }
 }

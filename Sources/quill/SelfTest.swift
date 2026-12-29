@@ -39,9 +39,24 @@ struct SelfTestRecord: ParsableCommand {
     @Option(name: .long, help: "Record silence on this track instead of its audio (mic or system).")
     var mute: String?
 
+    /// Restarts a track partway through as a device change would (#8), for
+    /// runners where nothing can be plugged in. Format: track@seconds,
+    /// repeatable.
+    @Option(name: .long, help: "Simulate a device change on a track at a time, e.g. mic@8 (repeatable).")
+    var simulateChange: [String] = []
+
     func run() throws {
         let rootURL = URL(fileURLWithPath: root, isDirectory: true)
         let seconds = self.seconds
+        var changes: [(CaptureTrack, Double)] = []
+        for spec in simulateChange {
+            let parts = spec.split(separator: "@")
+            guard parts.count == 2, let track = CaptureTrack(rawValue: String(parts[0])),
+                  let at = Double(parts[1]), at >= 0
+            else { throw ValidationError("--simulate-change takes track@seconds, like mic@8, not \(spec)") }
+            changes.append((track, at))
+        }
+        let scheduled = changes
         let alertSeconds = silenceAlertSeconds
         var muted: CaptureTrack?
         if let mute {
@@ -58,12 +73,21 @@ struct SelfTestRecord: ParsableCommand {
                 mute: muteTrack
             )
             try session.start()
+            for (track, at) in scheduled {
+                let timer = Timer(timeInterval: at, repeats: false) { _ in
+                    MainActor.assumeIsolated {
+                        FileHandle.standardError.write(Data("selftest: simulating a \(track.rawValue) device change\n".utf8))
+                        session.simulateDeviceChange(track)
+                    }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+            }
             // stdout carries only the session path, so the workflow can
             // capture it while the recording is still running.
             print(session.dir.path)
             fflush(stdout)
-            // Run the main loop rather than sleeping: the mic's raw fallback
-            // hops to main from the tap callback, exactly as in the daemon.
+            // Run the main loop rather than sleeping: the watchdog and the
+            // recorders' events (#8) run on it, exactly as in the daemon.
             RunLoop.main.run(until: Date().addingTimeInterval(seconds))
             session.stop()
             FileHandle.standardError.write(Data("selftest: stopped \(session.dir.lastPathComponent)\n".utf8))
@@ -175,6 +199,7 @@ struct SelfTestAnalyze: ParsableCommand {
         // correction helped or hurt.
         var offsetOnlyBySpeaker: [String: [TimeInterval]] = [:]
         var tracks: [String: Any] = [:]
+        var audible: Set<String> = []
 
         for track in meta.tracks {
             let url = dir.appendingPathComponent(track.file)
@@ -182,8 +207,10 @@ struct SelfTestAnalyze: ParsableCommand {
             let levels = SignalAnalysis.levels(samples)
             let raw = SignalAnalysis.onsets(samples, sampleRate: rate, minGap: Self.minClickGap)
             let onsets = raw.map { track.alignment.sessionTime($0) }
-            onsetsBySpeaker[track.speaker] = onsets
-            offsetOnlyBySpeaker[track.speaker] = raw.map {
+            // A track restarted after a device change (#8) is several files;
+            // each lands on its own offset, so their onsets simply add up.
+            onsetsBySpeaker[track.speaker, default: []] += onsets
+            offsetOnlyBySpeaker[track.speaker, default: []] += raw.map {
                 TrackAlignment(offsetMs: track.offsetMs).sessionTime($0)
             }
             tracks[track.file] = [
@@ -196,7 +223,13 @@ struct SelfTestAnalyze: ParsableCommand {
                 "rate_scale": track.rateScale,
                 "onsets_s": onsets.map { ($0 * 1000).rounded() / 1000 },
             ]
-            if levels.isDigitallySilent { failures.append("\(track.file) is digitally silent") }
+            if !levels.isDigitallySilent { audible.insert(track.speaker) }
+        }
+        // Per speaker, not per file: a short segment cut by a device change
+        // (#8) can hold nothing but the moment of switching.
+        for speaker in Set(meta.tracks.map(\.speaker)).sorted() where !audible.contains(speaker) {
+            let files = meta.tracks.filter { $0.speaker == speaker }.map(\.file).joined(separator: ", ")
+            failures.append("\(files) digitally silent")
         }
         result["tracks"] = tracks
         // What the recorders filled with silence (#41), straight from meta.json.

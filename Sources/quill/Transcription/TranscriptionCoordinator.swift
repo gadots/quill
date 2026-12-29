@@ -139,15 +139,28 @@ actor TranscriptionCoordinator {
 
     private func transcribe(_ dir: URL) async throws {
         let meta = try readMeta(dir)
+        // A track restarted after a device change (#8) has several files; the
+        // merge below keeps each on its own offset, so the gap stays a gap.
+        for (track, status) in meta.trackStatus.sorted(by: { $0.key < $1.key }) where status != .complete {
+            let files = meta.tracks.filter { $0.speaker == track.speaker }.map(\.file)
+            log(dir, "\(track.rawValue) track \(status.rawValue): \(files.joined(separator: ", "))")
+        }
         if meta.status == .recording {
             log(dir, "recovering an interrupted session — transcribing what was written")
             // The recorders never closed these files. PCM tracks only need
             // their data size set to what reached disk (#39).
-            for track in meta.tracks {
-                let audio = dir.appendingPathComponent(track.file)
+            // Every segment on disk, including one started too shortly before
+            // the crash to be listed in meta.json (#8).
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            var files = meta.tracks.map(\.file)
+            for file in SessionMeta.recovered(files: names).tracks.map(\.file) where !files.contains(file) {
+                files.append(file)
+            }
+            for file in files {
+                let audio = dir.appendingPathComponent(file)
                 guard FileManager.default.fileExists(atPath: audio.path) else { continue }
                 if let line = CAFRepair.repair(fileAt: audio).logLine {
-                    log(dir, "\(track.file): \(line)")
+                    log(dir, "\(file): \(line)")
                 }
             }
         }
@@ -215,10 +228,8 @@ actor TranscriptionCoordinator {
         if let meta = try? SessionMeta.read(from: dir), !meta.tracks.isEmpty {
             return meta
         }
-        let fm = FileManager.default
-        let recovered = SessionMeta.recovered { file in
-            fm.fileExists(atPath: dir.appendingPathComponent(file).path)
-        }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        let recovered = SessionMeta.recovered(files: names)
         guard !recovered.tracks.isEmpty else { throw SessionMeta.MetaError.unreadable(dir) }
         log(dir, "meta.json missing or unreadable — recovered \(recovered.tracks.count) track(s)")
         return recovered
@@ -228,11 +239,13 @@ actor TranscriptionCoordinator {
     /// once the transcript is written, or straight away when transcription is
     /// off; a track that fails to compact stays PCM, which is only bigger.
     private func compactTracks(in dir: URL) {
-        for track in SessionMeta.knownTracks {
-            let audio = dir.appendingPathComponent(track.file)
+        // Every segment file in the folder (#8), whatever meta.json lists.
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        for file in SessionMeta.recovered(files: names).tracks.map(\.file) {
+            let audio = dir.appendingPathComponent(file)
             guard FileManager.default.fileExists(atPath: audio.path) else { continue }
             if let line = TrackFile.compact(audio).logLine {
-                log(dir, "\(track.file): \(line)")
+                log(dir, "\(file): \(line)")
             }
         }
     }

@@ -3,6 +3,17 @@
 ## Unreleased
 
 ### Added
+- **Recording survives device changes.** When headphones connect, the default
+  input or output moves, the Mac wakes from sleep, or a track just stops
+  delivering audio, quill restarts that track on the current device within a
+  few seconds and continues in a new numbered file (`mic-002.caf`). Before,
+  the track could stop for the rest of the meeting with no warning. The menu
+  bar shows a track that is reconnecting, and a notification says if it can't
+  be restarted; quill keeps trying every 30 s. `meta.json` lists every file
+  under `segments` with its offset, says per track whether it was `complete`,
+  `recovered` or `incomplete` (`track_status`), and records each cut under
+  `interruptions`; the transcript keeps the gap. Ported from upstream
+  humanitas-labs/quill `8c46659`. (#8)
 - `transcription.model` config key: `parakeet-v3` (multilingual, including
   Spanish) or `parakeet-v2` (English only). Only the configured model is
   downloaded. (#4)
