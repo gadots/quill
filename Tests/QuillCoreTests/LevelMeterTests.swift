@@ -69,14 +69,15 @@ struct LevelMeterTests {
     func silenceFrames() {
         var meter = LevelMeter(sampleRate: 1_000)
         _ = meter.feed([Float](repeating: 0.9, count: 50))
-        let windows = meter.feedSilence(frames: 250)
+        let windows = meter.feedSilence(frames: 270)
         // The first window holds the 0.9 samples; the next two are empty.
         #expect(windows.count == 3)
         #expect(windows[0].peak == 0.9)
         #expect(windows[1] == WindowLevel(peak: 0, rms: 0))
         #expect(windows[2] == WindowLevel(peak: 0, rms: 0))
-        // 50 frames left over, waiting for more.
-        #expect(meter.feed([Float](repeating: 0, count: 49)).isEmpty)
+        // 50 + 270 = 320 frames: 20 are left in the open window, so it
+        // closes after 80 more, not before.
+        #expect(meter.feed([Float](repeating: 0, count: 79)).isEmpty)
         #expect(meter.feed([0]).count == 1)
     }
 }
