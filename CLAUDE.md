@@ -205,7 +205,9 @@ instead of deciding on text alone. Depends on the alignment fix being verified.
   `NSWorkspace.willSleepNotification`, and the tap format is read once and
   captured in the IO proc — a sample-rate change makes the buffer list mismatch
   the format. Close the current file cleanly, open a new segment, record the cut
-  in `meta.json`.
+  in `meta.json`. Tracked as #8. Upstream already solved this in `8c46659`
+  (watchdog, numbered segments, metadata v2); port its design and tests onto
+  our layout rather than cherry-picking it (see "Upstream" below).
 - **P1-8** Honest failure. When the raw mic fallback fails, the session continues
   with no mic track and says so only on stderr.
 
@@ -223,6 +225,37 @@ instead of deciding on text alone. Depends on the alignment fix being verified.
   single-instance enforcement (P2-25), `on_stop` hook timeouts and output capture
   (P2-19), `0700` session directories (P2-12).
 
+### Upstream (humanitas-labs/quill)
+
+Decided in #5 (2026-12-29): this fork is an **independent product**. We do not
+merge upstream; we port specific fixes by hand when they earn it. A wholesale
+merge of upstream `master` into ours conflicts in 15 files, because both sides
+rewrote the same capture and transcription code differently (we split
+`QuillCore` out and changed `SessionMeta`; upstream moved everything under
+`macos/` and wrote its own metadata v2).
+
+Upstream had 13 commits we lack as of `aad60f9` (merge base `855869e`):
+
+| Upstream commit | What it is | Decision |
+|---|---|---|
+| `8c46659` | macOS route-change recovery: AirPods/Bluetooth churn silently stopped the mic 28 min into a 36 min meeting; watchdog restarts the track into a new segment, metadata v2, degraded states in the menu bar | **Port** as #8, after #42 (#39) and #44 (#40) land. Reimplement on our files: `CaptureHealth`'s pure logic goes in `QuillCore` with its tests; segments must fit #39's PCM tracks + repair and #41's dropout padding and `rateScale` |
+| `9f00df5` | Repo reorg into `macos/`, `windows/`, `linux/` | **Skip.** Moves every file and conflicts with every open PR and the CI paths. Only worth it if quill ships on another OS, which is not on the roadmap |
+| `69ad1b4`, `f4e7c38`, `3d8f1e8` | Windows capture probe (Rust) | **Skip.** macOS only |
+| `aeb4ab6` | `.swift-format` config + reformat of 4 files | **Skip the commit, adopt the idea later**: one reformat of all sources when no PRs are open (#48) |
+| `e8e5427`, `46b95ec`, `103852f`, `aad60f9` | `.plan/` and `.issues/` notes, later untracked upstream | **Skip.** The bug write-up behind `8c46659` is summarized in #8 |
+| `77a4c5e`, `9684cba` | README icon (upstream's feather) | **Skip.** Upstream branding |
+| `554350d` | LICENSE holder renamed to Humanitas Labs | **Taken** (#5): our LICENSE matches upstream's notice |
+
+What we have that upstream lacks: the `QuillCore` split and its tests, the typed
+config, interrupted-session recovery, host-clock track alignment and dropout
+padding (#41), selectable Parakeet with v3 by default (#4), and macOS CI with an
+Intel fallback.
+
+Before starting new capture work, check upstream for new commits
+(`git fetch upstream && git log master..upstream/master`) and add any that
+matter to this table. The name stays `quill` for now; the README credits
+upstream as the MIT license requires.
+
 ### Decisions already taken
 
 - quill stays a **meeting recorder**. Global push-to-talk dictation (the Wispr
@@ -230,3 +263,5 @@ instead of deciding on text alone. Depends on the alignment fix being verified.
   borrowed from there.
 - Any LLM work is **local only** and **on demand** — no automatic summaries.
 - The Parakeet model is **selectable**, not chosen for the user.
+- This fork **does not track upstream**; fixes are ported one by one (see
+  "Upstream" above).
