@@ -26,7 +26,7 @@ final class ControlQueue: @unchecked Sendable {
     /// Called from the queue itself, runs inline.
     func run<T>(_ work: @escaping () throws -> T) throws -> T {
         if DispatchQueue.getSpecific(key: key) == true { return try work() }
-        let box = ResultBox<T>()
+        let box = ControlResultBox<T>()
         let done = DispatchSemaphore(value: 0)
         let task = UncheckedSendable(work)
         queue.async {
@@ -41,7 +41,7 @@ final class ControlQueue: @unchecked Sendable {
 }
 
 /// Written once on a control queue, read after its semaphore.
-final class ResultBox<T>: @unchecked Sendable {
+final class ControlResultBox<T>: @unchecked Sendable {
     var result: Result<T, Error>?
 }
 
