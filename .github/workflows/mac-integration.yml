@@ -28,7 +28,9 @@ on:
         options: [macos-15, macos-15-intel, macos-26]
 
 concurrency:
-  group: mac-integration-${{ github.ref }}
+  # The runner is part of the group so a manual Intel run doesn't cancel the
+  # arm64 run of the same ref, and the other way round.
+  group: mac-integration-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 jobs:

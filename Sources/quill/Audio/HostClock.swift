@@ -16,6 +16,12 @@ enum HostClock {
 
     static func now() -> UInt64 { mach_absolute_time() }
 
+    /// One host tick in seconds, for code in QuillCore that can't read the
+    /// timebase itself.
+    static var secondsPerTick: Double {
+        Double(timebase.numer) / Double(timebase.denom) / 1_000_000_000
+    }
+
     /// Seconds between two host-time stamps. Only ever applied to a
     /// difference — the absolute value is far too large to survive conversion
     /// to Double with the precision this needs.
@@ -37,5 +43,21 @@ enum HostClock {
         let value = stamp.pointee
         guard value.mFlags.contains(.hostTimeValid) else { return now() }
         return value.mHostTime
+    }
+
+    /// The device's running sample counter for this buffer, which is what
+    /// reveals a dropout: it keeps counting through the cycles the IO proc
+    /// missed. Nil when the stamp doesn't carry one.
+    static func sampleTime(of stamp: UnsafePointer<AudioTimeStamp>) -> Double? {
+        let value = stamp.pointee
+        guard value.mFlags.contains(.sampleTimeValid) else { return nil }
+        return value.mSampleTime
+    }
+
+    /// Same for an `AVAudioTime`, converted to `rate` — a tap's sample time
+    /// can be counted at the node's rate rather than the buffer's.
+    static func sampleTime(of time: AVAudioTime?, rate: Double) -> Double? {
+        guard let time, time.isSampleTimeValid, time.sampleRate > 0, rate > 0 else { return nil }
+        return Double(time.sampleTime) * rate / time.sampleRate
     }
 }
