@@ -1,0 +1,54 @@
+name: ci-retry
+
+# Runs after every ci run, on Linux (plentiful and free), from the default
+# branch's copy of this file — so it never executes code from a PR.
+# Re-runs ci when GitHub dropped the macOS job without giving it a runner, and
+# posts the result as one sticky comment on the PR. See
+# .github/scripts/ci-retry.sh.
+#
+# workflow_dispatch with a run id is for checking the logic by hand; it's a
+# dry run unless told otherwise.
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "ci run id to evaluate"
+        required: true
+      dry_run:
+        description: "Only print what would happen"
+        type: boolean
+        default: true
+
+permissions:
+  actions: write        # re-run a dropped job
+  pull-requests: write  # sticky status comment
+  issues: write
+  contents: write       # commit comment on master
+
+# One evaluator per commit at a time, so two of them never re-run the same
+# job at once. Queued, not cancelled: the later one re-checks the run.
+concurrency:
+  group: ci-retry-${{ github.event.workflow_run.head_sha || inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  retry-and-report:
+    runs-on: ubuntu-latest
+    # Up to three re-runs, each waiting up to ~15 min for a Mac and up to an
+    # hour and a quarter to finish.
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Retry or report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+          DRY: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '--dry-run' || '' }}
+        run: .github/scripts/ci-retry.sh "$RUN_ID" $DRY

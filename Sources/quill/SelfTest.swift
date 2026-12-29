@@ -4,7 +4,7 @@ import Foundation
 import QuillCore
 
 /// Headless entry points into the capture and transcription paths, for the
-/// macOS integration workflow (`.github/workflows/mac-integration.yml`). The
+/// macOS integration checks in `.github/workflows/ci.yml`. The
 /// daemon only records from a menu-bar click, which a CI runner can't make;
 /// these drive the same `RecordingSession` and `TranscriptionCoordinator` the
 /// menu bar does, with nothing reimplemented, so what CI exercises is what a
