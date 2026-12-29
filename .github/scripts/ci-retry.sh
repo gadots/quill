@@ -58,6 +58,27 @@ evaluate() {
   if [ -z "$pr" ] && [ "$branch" != "master" ]; then
     pr=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$branch" --jq '.[0].number // empty')
   fi
+  # A merged or closed PR needs no more runs or comments.
+  if [ -n "$pr" ] && [ "$(gh api "repos/$REPO/pulls/$pr" --jq '.state')" != "open" ]; then
+    echo "PR #$pr is no longer open; nothing to do"
+    if [ "$DRY_RUN" != "--dry-run" ]; then exit 0; fi
+  fi
+  if [ -z "$pr" ] && [ "$branch" != "master" ]; then
+    echo "no open PR for $branch; nothing to do"
+    if [ "$DRY_RUN" != "--dry-run" ]; then exit 0; fi
+  fi
+
+  # The same commit is often tested twice (the PR run and a manual
+  # dispatch). If another ci run already passed on it, that is the result:
+  # don't re-run a dropped duplicate, and don't overwrite the pass.
+  passed=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&status=success&per_page=50" \
+    --jq "[.workflow_runs[] | select(.name == \"ci\" and .id != $RUN_ID)][0].html_url // empty")
+  if [ -n "$passed" ] && [ "$conclusion" != "success" ]; then
+    echo "another ci run already passed on ${sha:0:7}: $passed"
+    url="$passed"
+    conclusion=success
+    dropped=0
+  fi
 
   # Only retry or report on the commit that is still the head: an older run
   # finishing late must not overwrite the status of a newer one.
