@@ -8,16 +8,24 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner image. GitHub's macOS arm64 pool sometimes runs out of capacity; the Intel image is the fallback."
+        type: choice
+        default: macos-15
+        options: [macos-15, macos-15-intel, macos-26]
 
+# The runner is part of the group so a manual Intel run doesn't cancel the
+# arm64 run of the same ref, and the other way round.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 jobs:
   build:
     # quill targets macOS 15 and uses Core Audio process taps, so the build
     # needs a macOS 15 runner — there is no cross-compilation story here.
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
 
     steps:
       - uses: actions/checkout@v4
