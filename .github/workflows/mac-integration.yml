@@ -41,6 +41,7 @@ jobs:
       # so a correct transcription can't miss them.
       SPEECH_ME: "This is the microphone track. Please order seven pizzas for Thursday."
       SPEECH_THEM: "This is the system track. The budget meeting moved to Wednesday afternoon."
+      SPEECH_ES: "La reunión de presupuesto se pasó al jueves a la tarde."
 
     steps:
       - uses: actions/checkout@v4
@@ -148,8 +149,27 @@ jobs:
           check "c: other track still transcribed"     "jq -r '.segments[].text' '$c/transcript.json' | grep -qi pizzas"
           exit $fail
 
+      # parakeet-v3 is the default model since #4. Spanish speech from macOS's
+      # own TTS must come back as Spanish words. Skipped with a warning if the
+      # runner image has no Spanish voice.
+      - name: "spanish: a Spanish session transcribes with the default model"
+        id: spanish
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.fixtures.outcome == 'success' }}
+        run: |
+          voice=$(say -v '?' | awk '$2 ~ /^es_/ {print $1; exit}')
+          if [ -z "$voice" ]; then echo "::warning::no Spanish voice on this image; skipped"; exit 0; fi
+          echo "voice: $voice"
+          d="$WORK/spanish/2026.01.02-0900"; mkdir -p "$d"
+          say -v "$voice" -o "$WORK/fixtures/es.aiff" "$SPEECH_ES"
+          afconvert -f caff -d aac -c 1 "$WORK/fixtures/es.aiff" "$d/mic.caf"
+          "$QUILL" selftest transcribe --root "$WORK/spanish"
+          cat "$d/transcribe.log"; cat "$d/transcript.md"
+          jq -r '.model' "$d/transcript.json"
+          jq -r '.segments[].text' "$d/transcript.json" | grep -qi presupuesto \
+            || { echo "::error::Spanish speech was not transcribed as Spanish"; exit 1; }
+
       - name: Save model cache
-        if: ${{ always() && steps.models.outputs.cache-hit != 'true' && steps.recovery.outcome == 'success' }}
+        if: ${{ always() && steps.models.outputs.cache-hit != 'true' && (steps.recovery.outcome == 'success' || steps.spanish.outcome == 'success') }}
         uses: actions/cache/save@v4
         with:
           path: ~/Library/Application Support/FluidAudio
@@ -245,6 +265,7 @@ jobs:
             echo "| Build (release) | ${{ steps.build.outcome }} |"
             echo "| \`run\` survives failed startup checks, exits 0 | ${{ steps.run_survives.outcome }} |"
             echo "| Interrupted sessions recovered and transcribed | ${{ steps.recovery.outcome }} |"
+            echo "| Spanish transcribed with the default model (parakeet-v3) | ${{ steps.spanish.outcome }} |"
             echo "| BlackHole loopback + TCC consent | ${{ steps.loopback.outcome }} |"
             echo "| Capture on both tracks, meta.json lifecycle, alignment ±50 ms (known flaky, #41) | ${{ steps.alignment.outcome }} |"
             echo "| kill -9 mid-recording recovered (known failure, #39) | ${{ steps.crash.outcome }} |"
