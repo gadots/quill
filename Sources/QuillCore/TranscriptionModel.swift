@@ -57,6 +57,15 @@ public enum TranscriptionModel: String, CaseIterable, Sendable {
         }
     }
 
+    /// This model, or the config error that says why it can't run on
+    /// `architecture`.
+    public func checked(on architecture: MachineArchitecture) throws -> TranscriptionModel {
+        if let reason = unsupportedReason(on: architecture) {
+            throw ConfigError.transcriptionModelUnsupported(self, reason: reason)
+        }
+        return self
+    }
+
     /// The accepted config values, for error messages.
     public static var acceptedValues: String {
         allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ", ")

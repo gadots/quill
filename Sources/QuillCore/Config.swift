@@ -54,7 +54,9 @@ public enum Config {
     /// doctor` names the bad value. A known model this Mac can't run
     /// (parakeet-v2 on Intel, #40) is rejected the same way.
     public static func transcriptionModel() throws -> TranscriptionModel {
-        try store.current().transcription?.resolvedModel() ?? .default
+        // Through resolvedModel() even with no transcription block, so the
+        // default model is checked against this Mac like a configured one.
+        try (store.current().transcription ?? QuillConfig.Transcription()).resolvedModel()
     }
 
     /// Apple voice processing (acoustic echo cancellation) on the mic, so
@@ -99,14 +101,14 @@ struct QuillConfig: Codable, Sendable, Equatable {
         func resolvedModel(
             on architecture: MachineArchitecture = .current
         ) throws -> TranscriptionModel {
-            guard let model else { return .default }
-            guard let known = TranscriptionModel(rawValue: model) else {
-                throw ConfigError.unknownTranscriptionModel(model)
+            var resolved = TranscriptionModel.default
+            if let model {
+                guard let known = TranscriptionModel(rawValue: model) else {
+                    throw ConfigError.unknownTranscriptionModel(model)
+                }
+                resolved = known
             }
-            if let reason = known.unsupportedReason(on: architecture) {
-                throw ConfigError.transcriptionModelUnsupported(known, reason: reason)
-            }
-            return known
+            return try resolved.checked(on: architecture)
         }
     }
 

@@ -42,6 +42,8 @@ struct TranscriptionModelTests {
         #expect(message.contains("\"parakeet-v2\""))
         #expect(message.contains("Intel"))
         #expect(message.contains("use \"parakeet-v3\""))
+        #expect(throws: ConfigError.self) { try TranscriptionModel.parakeetV2.checked(on: .intel) }
+        #expect(try TranscriptionModel.parakeetV2.checked(on: .appleSilicon) == .parakeetV2)
     }
 
     @Test("v3 runs everywhere, and v2 still runs on Apple Silicon")
@@ -54,9 +56,11 @@ struct TranscriptionModelTests {
     }
 
     @Test("the default model runs on every Mac, so a config-less Intel Mac transcribes")
-    func defaultRunsEverywhere() {
+    func defaultRunsEverywhere() throws {
         #expect(TranscriptionModel.default.unsupportedReason(on: .intel) == nil)
         #expect(TranscriptionModel.default.unsupportedReason(on: .appleSilicon) == nil)
+        // No model key: the default goes through the same check.
+        #expect(try QuillConfig.Transcription().resolvedModel(on: .intel) == .default)
     }
 
     @Test("the current architecture matches the slice the tests were built for")
