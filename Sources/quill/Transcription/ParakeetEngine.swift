@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreML
 import FluidAudio
 import Foundation
 import QuillCore
@@ -38,7 +39,14 @@ actor ParakeetEngine: TranscriptionEngine {
         guard manager == nil else { return }
         CrashTrace.install()
         Self.mark("prepare: downloadAndLoad \(configured.identifier)")
-        let models = try await AsrModels.downloadAndLoad(version: Self.version(for: configured))
+        #if arch(x86_64)
+        let cfg = AsrModels.defaultConfiguration()
+        cfg.computeUnits = .cpuOnly
+        Self.mark("prepare: x86_64 -> cpuOnly")
+        #else
+        let cfg: MLModelConfiguration? = nil
+        #endif
+        let models = try await AsrModels.downloadAndLoad(configuration: cfg, version: Self.version(for: configured))
         let manager = AsrManager(config: Self.asrConfig(for: configured))
         try await manager.loadModels(models)
         Self.mark("prepare: loaded")
