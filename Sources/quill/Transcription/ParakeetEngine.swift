@@ -38,8 +38,8 @@ actor ParakeetEngine: TranscriptionEngine {
         guard manager == nil else { return }
         CrashTrace.install()
         Self.mark("prepare: downloadAndLoad \(configured.identifier)")
-        let models = try await AsrModels.downloadAndLoad(version: Self.version(for: configured))
-        let manager = AsrManager(config: Self.asrConfig(for: configured))
+        let models = try await AsrModels.downloadAndLoad(version: .v2) // DIAG #40: force v2, the crashing model
+        let manager = AsrManager(config: .default) // DIAG #40
         try await manager.loadModels(models)
         Self.mark("prepare: loaded")
         self.manager = manager
