@@ -24,7 +24,52 @@ struct TranscriptionModelTests {
     ])
     func knownValues(raw: String, expected: TranscriptionModel) throws {
         let c = parse(#"{"transcription": {"model": "\#(raw)"}}"#)
-        #expect(try c.transcription?.resolvedModel() == expected)
+        // Pinned to Apple Silicon: on Intel, v2 is refused (#40), and this
+        // test is about parsing, not about where the binary runs.
+        #expect(try c.transcription?.resolvedModel(on: .appleSilicon) == expected)
+    }
+
+    @Test("v2 is refused on Intel with an error that names it, the reason and the fix (#40)")
+    func v2RefusedOnIntel() throws {
+        let c = parse(#"{"transcription": {"model": "parakeet-v2"}}"#)
+        let reason = TranscriptionModel.parakeetV2.unsupportedReason(on: .intel)
+        #expect(reason != nil)
+        #expect(throws: ConfigError.transcriptionModelUnsupported(.parakeetV2, reason: reason ?? "")) {
+            try c.transcription?.resolvedModel(on: .intel)
+        }
+        let message = ConfigError.transcriptionModelUnsupported(.parakeetV2, reason: reason ?? "")
+            .description
+        #expect(message.contains("\"parakeet-v2\""))
+        #expect(message.contains("Intel"))
+        #expect(message.contains("use \"parakeet-v3\""))
+        #expect(throws: ConfigError.self) { try TranscriptionModel.parakeetV2.checked(on: .intel) }
+        #expect(try TranscriptionModel.parakeetV2.checked(on: .appleSilicon) == .parakeetV2)
+    }
+
+    @Test("v3 runs everywhere, and v2 still runs on Apple Silicon")
+    func supportedCombinations() throws {
+        #expect(TranscriptionModel.parakeetV3.unsupportedReason(on: .intel) == nil)
+        #expect(TranscriptionModel.parakeetV3.unsupportedReason(on: .appleSilicon) == nil)
+        #expect(TranscriptionModel.parakeetV2.unsupportedReason(on: .appleSilicon) == nil)
+        let v3 = parse(#"{"transcription": {"model": "parakeet-v3"}}"#)
+        #expect(try v3.transcription?.resolvedModel(on: .intel) == .parakeetV3)
+    }
+
+    @Test("the default model runs on every Mac, so a config-less Intel Mac transcribes")
+    func defaultRunsEverywhere() throws {
+        #expect(TranscriptionModel.default.unsupportedReason(on: .intel) == nil)
+        #expect(TranscriptionModel.default.unsupportedReason(on: .appleSilicon) == nil)
+        // No model key: the default goes through the same check.
+        #expect(try QuillConfig.Transcription().resolvedModel(on: .intel) == .default)
+    }
+
+    @Test("the current architecture matches the slice the tests were built for")
+    func currentArchitecture() {
+        #if arch(x86_64)
+        #expect(MachineArchitecture.current == .intel)
+        #else
+        #expect(MachineArchitecture.current == .appleSilicon)
+        #endif
     }
 
     @Test("an unknown value is rejected with an error that names it and the valid ones")
