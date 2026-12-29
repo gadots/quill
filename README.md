@@ -19,7 +19,8 @@ quill install --launch-at-login   # optional — runs in the background on login
 
 **Requires:** macOS 15+ (Core Audio process taps for system audio — no
 virtual device, no kernel extension). Apple Silicon recommended for
-transcription speed.
+transcription speed. Intel Macs transcribe with the default `parakeet-v3`
+only; `parakeet-v2` crashes Core ML there and is refused (see Gotchas).
 
 ## How to use
 
@@ -107,6 +108,8 @@ Optional, at `~/.config/quill/config.json`:
   launch), and `quill doctor` and the menu bar name the bad value. quill never
   falls back to the other model on its own, because that would mean a ~600 MB
   download you didn't ask for.
+  On an Intel Mac, `"parakeet-v2"` is rejected the same way, because it
+  crashes there; use `"parakeet-v3"`, which also transcribes English.
 - `mic_voice_processing` — Apple's echo cancellation on the mic (default off).
   Set `true` when recording meetings through the speakers, so playback doesn't
   bleed into the mic track and get transcribed twice as "me". The trade: while
@@ -148,5 +151,18 @@ quill install --uninstall
 - `parakeet-v2` is English-only: a Spanish meeting comes out as
   English-sounding nonsense. Keep the default `parakeet-v3` unless every
   meeting is in English.
+- On Intel Macs, `parakeet-v2` can't run: Apple's Core ML CPU code divides by
+  zero on its first prediction and the whole process dies (#40). quill refuses
+  it there — `quill doctor` and the menu bar say so, and sessions wait
+  untranscribed until the config says `parakeet-v3` — instead of crashing and
+  relaunching into the same session forever. `parakeet-v3` runs fine on
+  Intel.
 - The binary embeds its Info.plist (`__TEXT,__info_plist`) so TCC can
   attribute permissions to quill itself when running as a LaunchAgent.
+
+## Credits
+
+quill started as a fork of
+[humanitas-labs/quill](https://github.com/humanitas-labs/quill) and is now
+developed independently. The original code is used under its MIT license (see
+`LICENSE`).

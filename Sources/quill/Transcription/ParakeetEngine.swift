@@ -12,10 +12,12 @@ actor ParakeetEngine: TranscriptionEngine {
     enum EngineError: Error, CustomStringConvertible {
         case notPrepared
         case unreadableAudio(URL, Error?)
+        case unsupported(ConfigError)
 
         var description: String {
             switch self {
             case .notPrepared: return "parakeet engine used before prepare()"
+            case .unsupported(let error): return error.description
             case .unreadableAudio(let url, let e):
                 return "unreadable or empty audio \(url.lastPathComponent)"
                     + (e.map { ": \($0)" } ?? "")
@@ -36,6 +38,14 @@ actor ParakeetEngine: TranscriptionEngine {
 
     func prepare() async throws {
         guard manager == nil else { return }
+        // Config resolution already refuses a model this Mac can't run; this
+        // guards any caller that builds an engine directly. Checked before the
+        // download, so an Intel Mac never fetches ~600 MB it would crash on.
+        if let reason = configured.unsupportedReason(on: .current) {
+            throw EngineError.unsupported(
+                .transcriptionModelUnsupported(configured, reason: reason)
+            )
+        }
         let models = try await AsrModels.downloadAndLoad(version: Self.version(for: configured))
         let manager = AsrManager(config: Self.asrConfig(for: configured))
         try await manager.loadModels(models)
