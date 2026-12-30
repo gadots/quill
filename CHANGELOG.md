@@ -1,8 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
+
+First downloadable release.
 
 ### Added
+- **Install without building.** Each GitHub release carries one universal
+  binary (Apple Silicon and Intel), and
+  `curl -fsSL https://raw.githubusercontent.com/gadots/quill/master/scripts/install | bash`
+  downloads it, checks its SHA-256 and installs it. Run it again to update; a
+  running launch-at-login quill restarts on the new version. The binary is
+  signed ad hoc, not notarized: the README says what that means the first
+  time it's opened. (#28)
+- `quill --version`. (#28)
 - **Recording survives device changes.** When headphones connect, the default
   input or output moves, the Mac wakes from sleep, or a track just stops
   delivering audio, quill restarts that track on the current device within a
@@ -39,6 +49,9 @@
   in `transcribe.log`, `quill doctor` and the menu bar, instead of guessing. (#4)
 
 ### Fixed
+- `quill install --launch-at-login` run as plain `quill` from a folder
+  other than `/usr/local/bin` (a custom `--prefix`, Homebrew) now finds the
+  binary on `PATH` instead of failing. (#28)
 - **Both channels of the system track are transcribed.** Stereo audio used to
   reach the model as its left channel only, so a voice a call app put on the
   right was lost. Each track is now converted to 16 kHz mono with its channels

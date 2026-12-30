@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# After a ci run finishes: re-run it when GitHub dropped the macOS job without
-# ever giving it a runner, and post the outcome where it's seen (a sticky
-# comment on the PR, or a comment on the commit for master).
+# After a ci (or release) run finishes: re-run it when GitHub dropped the
+# macOS job without ever giving it a runner, and, for ci, post the outcome
+# where it's seen (a sticky comment on the PR, or a comment on the commit for
+# master). A release run is only retried; its result is on the release.
 #
 # Usage: ci-retry.sh RUN_ID [--dry-run]
 # Needs GH_TOKEN and GITHUB_REPOSITORY. --dry-run prints what it would do.
@@ -64,6 +65,14 @@ evaluate() {
   # run's pass.
   manual=0
   [ "$event" = "workflow_dispatch" ] && manual=1
+  # A release build (release.yml) has no PR and its own outcome: retry it
+  # like a manual run, and never let it overwrite the PR's "Mac tests"
+  # comment.
+  workflow=$(jq -r '.name' <<<"$run")
+  if [ "$workflow" != "ci" ]; then
+    manual=1
+    pr=""
+  fi
 
   # A merged or closed PR needs no more runs or comments.
   if [ "$manual" = 0 ] && [ -n "$pr" ] && [ "$(gh api "repos/$REPO/pulls/$pr" --jq '.state')" != "open" ]; then
@@ -103,6 +112,7 @@ evaluate() {
 
 post() {
   local line="$1"
+  if [ "$workflow" != "ci" ]; then echo "$workflow: $line"; return 0; fi
   local body="$MARKER
 $line
 
