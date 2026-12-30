@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Homebrew: `brew tap gadots/quill https://github.com/gadots/quill`, then
+  `brew install gadots/quill/quill`. Installs the same binary as the
+  Terminal script. (#28)
+
 ## 0.2.0
 
 ### Added

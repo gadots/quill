@@ -1,0 +1,29 @@
+name: homebrew
+
+# Installs Formula/quill.rb the way a user would (from a tap) and runs its
+# test, whenever the formula changes. The formula points at a published
+# release, so this also checks that its url and sha256 match the file.
+
+on:
+  pull_request:
+    paths: [Formula/**, .github/workflows/homebrew.yml]
+  workflow_dispatch:
+
+jobs:
+  install:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install from a tap and test
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew tap-new --no-git local/quill
+          cp Formula/quill.rb "$(brew --repository)/Library/Taps/local/homebrew-quill/Formula/quill.rb"
+          brew install local/quill/quill
+          brew test local/quill/quill
+          quill --version
+          quill doctor || true
+          brew uninstall local/quill/quill

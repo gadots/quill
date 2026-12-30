@@ -43,6 +43,11 @@ Don't upload any file by hand: the workflow attaches them.
   its first step and says so. Delete the release and its tag, then publish
   again with a correct tag.
 
+- Update the Homebrew formula in a PR: in `Formula/quill.rb` set `url` and
+  `version` to the new tag and `sha256` to the value in the release's
+  `quill-macos.tar.gz.sha256`. The `homebrew` workflow installs it from a
+  tap and runs its test.
+
 ## Build without releasing
 
 Actions → **release** → **Run workflow** on any branch builds and checks
