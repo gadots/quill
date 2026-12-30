@@ -18,9 +18,9 @@ name: ci
 on:
   push:
     branches: [master]
-    paths-ignore: ["**.md", "LICENSE", ".issues/**"]
+    paths-ignore: ["**.md", "LICENSE", ".issues/**", "site/**", ".github/workflows/pages.yml", ".github/project.json", ".github/hub/**"]
   pull_request:
-    paths-ignore: ["**.md", "LICENSE", ".issues/**"]
+    paths-ignore: ["**.md", "LICENSE", ".issues/**", "site/**", ".github/workflows/pages.yml", ".github/project.json", ".github/hub/**"]
   # 06:00 UTC, 03:00 in Buenos Aires: queues are shortest then.
   schedule:
     - cron: "0 6 * * *"
