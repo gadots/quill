@@ -9,7 +9,8 @@
     "en": "Your meetings never leave your Mac. Records and transcribes on your own machine: no cloud, no bots, nothing shared.",
     "es": "Tus reuniones nunca salen de tu Mac. Graba y transcribe en tu propia máquina: sin nube, sin bots, sin compartir nada."
   },
-  "status": "coming-soon",
+  "status": "live",
+  "url": "https://gadots.github.io/quill/",
   "icon": ".github/hub/icon.webp",
   "color": "#2b3768",
   "screenshot": ".github/hub/screenshot.webp",

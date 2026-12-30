@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141a33">
+<link rel="icon" href="../icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<script src="https://gadots.github.io/shared/sidequest.js" defer></script>
+<script src="../analytics.js" defer></script>
+<title>How to install Quill</title>
+<meta name="description" content="How to install Quill on your Mac with one line in Terminal, and what to allow the first time it records.">
+<style>
+/* Mobile first: one column under 720px. Text is 16px or more and every tap target 48px or more,
+   so it reads and taps well on a 360px phone. Same layout as Screensun's install guide. */
+:root{--paper:#f4f5fa;--ink:#151a2e;--dim:#4a5170;--line:#dde0ec;--card:#ffffff;--accent:#3d4fb8;--glow:#aab4ff;--night:#141a33;
+ --pad:max(20px,env(safe-area-inset-left));--padr:max(20px,env(safe-area-inset-right))}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:16px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Hanken Grotesk",ui-sans-serif,system-ui,-apple-system,sans-serif;overflow-x:clip}
+a{color:var(--accent)}
+h1,h2,h3{line-height:1.08;letter-spacing:-.015em;margin:0 0 .4em}
+h2{font-size:clamp(24px,6vw,34px)}
+p{margin:0 0 .8em}
+section{padding:40px var(--padr) 40px var(--pad)}
+.in{max-width:1080px;margin:0 auto}
+.lang{display:flex;gap:2px;font-size:16px;font-weight:600}
+.lang button{font:inherit;color:inherit;background:none;border:0;min-height:48px;min-width:48px;padding:0 8px;border-radius:999px;cursor:pointer;opacity:.7}
+.lang button[aria-pressed=true]{opacity:1;background:rgba(255,255,255,.14)}
+.btn{font:inherit;font-weight:700;font-size:17px;border-radius:999px;padding:0 24px;min-height:52px;border:0;cursor:pointer;text-decoration:none;
+ display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.btn.dark{background:var(--ink);color:#f4f5ff}
+.btn.line{background:none;color:var(--ink);border:1px solid #c5cadc}
+.btn:focus-visible,.lang button:focus-visible,a:focus-visible,summary:focus-visible,.copy:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+footer{padding:24px var(--padr) max(24px,env(safe-area-inset-bottom)) var(--pad);border-top:1px solid var(--line);font-size:16px;color:var(--dim)}
+footer .in{display:flex;gap:4px 20px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+footer a{display:inline-flex;align-items:center;min-height:48px}
+[hidden]{display:none!important}
+.top{background:radial-gradient(120% 90% at 50% 0%,#3b4a8a 0%,var(--night) 70%);color:#f4f5ff;padding:0 var(--padr) 36px var(--pad)}
+.nav{display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:1080px;margin:0 auto;padding-top:max(10px,env(safe-area-inset-top))}
+.nav a{color:#f4f5ff;font-weight:800;font-size:18px;text-decoration:none;display:inline-flex;align-items:center;gap:10px;min-height:48px}
+.nav img{width:30px;height:30px;border-radius:7px}
+.top .in{padding-top:18px}
+.top h1{font-size:clamp(32px,8vw,52px)}
+.top p{color:#d9ddf5;max-width:58ch;font-size:17px}
+.steps{list-style:none;padding:0;margin:20px 0 0;display:grid;gap:14px;counter-reset:s}
+.steps li{counter-increment:s;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;grid-template-columns:34px minmax(0,1fr);gap:4px 12px;align-content:start}
+.steps li::before{content:counter(s);grid-row:span 2;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--ink);color:#fff;font-weight:700}
+.steps strong{font-size:18px}
+.steps .d{grid-column:2;color:var(--dim)}
+.steps .d code,.why code{font:16px ui-monospace,SFMono-Regular,Menlo,monospace;background:#eceef6;border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+.cmd{grid-column:1/-1;margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;background:#10142a;color:#e8ebff;border-radius:10px;overflow:hidden}
+.cmd pre{margin:0;padding:14px;overflow-x:auto;font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.copy{font:inherit;font-weight:700;font-size:16px;border:0;background:var(--glow);color:#10142a;min-height:48px;min-width:96px;padding:0 16px;cursor:pointer}
+.shot{grid-column:1/-1;margin-top:8px;background:#ececec;border-radius:10px;padding:12px;font:16px/1.35 -apple-system,system-ui,sans-serif;color:#333}
+.shot .m{font-weight:700;margin-bottom:8px}
+.shot .bt{display:flex;gap:6px;flex-wrap:wrap}
+.shot .bt span{background:#fff;border:1px solid #c9c9c9;border-radius:6px;padding:3px 10px}
+.shot .bt span.on{background:#2f6fe4;color:#fff;border-color:#2f6fe4}
+.extra{background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+details{border-top:1px solid var(--line);padding:4px 0}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:700;font-size:17px;min-height:52px;display:flex;align-items:center;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";margin-left:auto;padding-left:12px;font-size:22px;color:var(--accent)}
+details[open] summary::after{content:"–"}
+.why{font-size:16px;color:var(--dim);max-width:66ch}
+.links{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+/* SideQuest Labs strip and footer, drawn by the hub's sidequest.js. These lines keep their space and show the plain links before it loads. */
+sidequest-strip,sidequest-footer{display:block;background:#101113}
+sidequest-strip{min-height:49px}
+sidequest-strip>a,sidequest-footer>a{display:block;max-width:1080px;margin:0 auto;padding:12px var(--padr) 12px var(--pad);color:#f1efe9;font-size:16px;line-height:25px}
+</style>
+</head>
+<body>
+<sidequest-strip><a href="https://gadots.github.io/">A SideQuest Labs project</a></sidequest-strip>
+<header class="top">
+ <div class="nav"><a href="../" id="home"><img src="../icon.png" width="30" height="30" alt="">Quill</a><div class="lang" role="group" data-t-label="language"><button type="button" data-lang="es">ES</button><button type="button" data-lang="en">EN</button></div></div>
+ <div class="in">
+  <h1 data-t="title"></h1>
+  <p data-t="intro"></p>
+  <p data-t="needs"></p>
+ </div>
+</header>
+
+<main>
+<section><div class="in">
+ <ol class="steps" id="steps"></ol>
+</div></section>
+
+<section class="extra"><div class="in">
+ <h2 data-t="moreTitle"></h2>
+ <details id="cmdAlt" hidden><summary data-t="cmdTitle"></summary><p class="why" data-t="cmdText"></p><div id="cmdAltBox"></div></details>
+ <details><summary data-t="updTitle"></summary><p class="why" data-t="upd"></p></details>
+ <details id="file"><summary data-t="fileTitle"></summary><p class="why" data-t="file1"></p><p class="why" data-t="file2"></p>
+  <div class="links"><a class="btn line" id="download" href="https://github.com/gadots/quill/releases/latest" data-t="download"></a></div></details>
+ <details><summary data-t="permTitle"></summary><p class="why" data-t="perm"></p></details>
+ <details><summary data-t="rmTitle"></summary><p class="why" data-t="rm"></p><div class="cmd"><pre id="rmCmd">quill install --uninstall
+sudo rm /usr/local/bin/quill</pre></div></details>
+</div></section>
+
+<section><div class="in">
+ <div class="links"><a class="btn dark" href="../" id="back" data-t="back"></a><a class="btn line" id="githubCta" href="https://github.com/gadots/quill" data-t="github"></a></div>
+</div></section>
+</main>
+
+<footer><div class="in"><span data-t="footer"></span><span><a href="https://github.com/gadots/quill/issues/new" data-t="feedback"></a> · <a href="https://github.com/gadots/quill/releases" data-t="news"></a> · <a href="https://github.com/gadots/quill" id="githubFoot" data-t="code"></a></span></div></footer>
+<sidequest-footer project="Quill"><a href="https://gadots.github.io/">More projects at SideQuest Labs</a></sidequest-footer>
+
+<script>
+{
+// Two ways in, from #28. Today: the one-line Terminal script (scripts/install), with --launch-at-login so the feather
+// is in the menu bar right away and after every login. Next (#28, 0.2.0): Quill.app as Quill-macos.zip on the release page (#58),
+// dragged to Applications and approved once in Privacy & Security, like Screensun. Set APP_READY to true once a
+// release carries that zip (check APP_ASSET is its name): the app steps come first and Terminal becomes the
+// alternative. Until then the guide only describes what the newest release has.
+const APP_READY = false;
+const APP_ASSET = "Quill-macos.zip";
+const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/gadots/quill/master/scripts/install | bash -s -- --launch-at-login";
+const DOWNLOAD_URL = "https://github.com/gadots/quill/releases/latest";
+
+// Each step: [title, detail, optional box]. The box is "cmd" for the install line, or a macOS dialog:
+// [message, [buttons]], with * marking the button to click.
+const STRINGS = {
+ en: {
+  pageTitle: "How to install Quill",
+  language: "Language",
+  title: "Install Quill",
+  intro: "It takes about two minutes, plus two permissions the first time you record.",
+  needs: "You need a Mac with macOS 15 or later, Apple silicon or Intel.",
+  appSteps: [
+   ["Download {zip}", "On the release page, click {zip} under Assets. Safari unzips it for you. In other browsers, double-click the zip. Then drag Quill to your Applications folder.", "download"],
+   ["Open it once", "Double-click Quill. macOS says it can't check the app. Click Done.", ["Apple cannot check “Quill” for malicious software.", ["Move to Trash", "Done*"]]],
+   ["Allow it", "Open System Settings › Privacy & Security, scroll down to Security and click Open Anyway. Confirm with your password or Touch ID.", ["“Quill” was blocked to protect your Mac.", ["Open Anyway*"]]],
+   ["Open it again", "Click Open when macOS asks once more. From then on it opens like any app. To start it at every login, click the feather and choose Open at Login.", ["Open “Quill”?", ["Cancel", "Open*"]]],
+  ],
+  cmdSteps: [
+   ["Open Terminal", "Press Command and Space, type Terminal and press Return."],
+   ["Paste this line and press Return", "It downloads the newest Quill, checks it, installs it and starts it at every login. If it asks for your Mac password, type it and press Return: Terminal doesn't show what you type.", "cmd"],
+  ],
+  steps: [
+   ["Click the feather in your menu bar", "It's at the top right of your screen. Choose Start recording when your meeting begins."],
+   ["Allow the microphone", "The first time, macOS asks whether Quill can use the microphone. Click Allow.", ["“quill” would like to access the microphone.", ["Don't Allow", "Allow*"]]],
+   ["Allow system audio", "macOS also asks to let Quill record what your Mac plays, which is the other side of the call. Allow it, or turn quill on in System Settings › Privacy & Security › Screen & System Audio Recording."],
+   ["Stop when the meeting ends", "Quill transcribes on your Mac and shows a notification when the transcript is ready. The first time, it downloads the transcription model, about 600 MB, once."],
+  ],
+  copy: "Copy", copied: "Copied",
+  downloadZip: "Open the release page",
+  moreTitle: "Good to know",
+  cmdTitle: "Prefer Terminal?", cmdText: "Paste this line in Terminal instead. It downloads the newest Quill, checks it, installs it and starts it at every login.",
+  updTitle: "How do I update it?", upd: "Paste the same line in Terminal again. It installs the newest version and restarts Quill.",
+  fileTitle: "Downloaded the file instead?",
+  file1: "Quill isn't signed by Apple yet. The line above never needs this, because macOS doesn't flag a download made from Terminal. If you download the file from the release page, macOS blocks the first run.",
+  file2: "To open it anyway, run it once, then open System Settings › Privacy & Security, scroll down to the message about quill and click Open Anyway.",
+  download: "Download the file",
+  permTitle: "It records silence after an update", perm: "Because Quill isn't signed by Apple yet, macOS may see each update as a new program and ask for the permissions again. If a track stays silent, Quill's menu says so: turn quill off and on again in System Settings › Privacy & Security › Screen & System Audio Recording.",
+  rmTitle: "How do I remove it?", rm: "Paste these two lines in Terminal. Your recordings stay in your Recordings folder.",
+  back: "Back to Quill", github: "See it on GitHub",
+  footer: "Quill for Mac", feedback: "Feedback", news: "What's new", code: "Source code",
+ },
+ es: {
+  pageTitle: "Cómo instalar Quill",
+  language: "Idioma",
+  title: "Instalar Quill",
+  intro: "Lleva unos dos minutos, y la primera vez que grabás, dos permisos.",
+  needs: "Necesitás una Mac con macOS 15 o posterior, Apple silicon o Intel.",
+  appSteps: [
+   ["Bajá {zip}", "En la página de la versión, hacé clic en {zip}, debajo de Assets. Safari lo descomprime solo. En otros navegadores, hacé doble clic en el zip. Después arrastrá Quill a la carpeta Aplicaciones.", "download"],
+   ["Abrila una vez", "Hacé doble clic en Quill. macOS avisa que no puede revisar la app. Hacé clic en Listo.", ["Apple no puede comprobar si hay software malicioso en “Quill”.", ["Mover a la papelera", "Listo*"]]],
+   ["Permitila", "Abrí Configuración del Sistema › Privacidad y seguridad, bajá hasta Seguridad y hacé clic en Abrir igualmente. Confirmá con tu contraseña o Touch ID.", ["Se bloqueó “Quill” para proteger tu Mac.", ["Abrir igualmente*"]]],
+   ["Abrila de nuevo", "Hacé clic en Abrir cuando macOS pregunte otra vez. A partir de ahí se abre como cualquier app. Para que arranque cada vez que iniciás sesión, hacé clic en la pluma y elegí Open at Login.", ["¿Abrir “Quill”?", ["Cancelar", "Abrir*"]]],
+  ],
+  cmdSteps: [
+   ["Abrí la Terminal", "Apretá Comando y la barra espaciadora, escribí Terminal y apretá Enter."],
+   ["Pegá esta línea y apretá Enter", "Baja la versión más nueva de Quill, la verifica, la instala y la hace arrancar cada vez que iniciás sesión. Si te pide la contraseña de tu Mac, escribila y apretá Enter: la Terminal no muestra lo que escribís.", "cmd"],
+  ],
+  steps: [
+   ["Hacé clic en la pluma de la barra de menú", "Está arriba a la derecha de tu pantalla. Elegí Empezar a grabar cuando empieza tu reunión."],
+   ["Permití el micrófono", "La primera vez, macOS pregunta si Quill puede usar el micrófono. Hacé clic en Permitir.", ["“quill” quiere acceder al micrófono.", ["No permitir", "Permitir*"]]],
+   ["Permití el audio del sistema", "macOS también pide permiso para que Quill grabe lo que suena en tu Mac, que es el otro lado de la llamada. Permitilo, o activá quill en Configuración del Sistema › Privacidad y seguridad › Grabación de pantalla y audio del sistema."],
+   ["Detenelo cuando termina la reunión", "Quill transcribe en tu Mac y te avisa con una notificación cuando la transcripción está lista. La primera vez baja el modelo de transcripción, unos 600 MB, una sola vez."],
+  ],
+  copy: "Copiar", copied: "Copiado",
+  downloadZip: "Abrir la página de la versión",
+  moreTitle: "Para tener en cuenta",
+  cmdTitle: "¿Preferís la Terminal?", cmdText: "Pegá esta línea en la Terminal. Baja la versión más nueva de Quill, la verifica, la instala y la hace arrancar cada vez que iniciás sesión.",
+  updTitle: "¿Cómo lo actualizo?", upd: "Pegá la misma línea en la Terminal otra vez. Instala la versión más nueva y reinicia Quill.",
+  fileTitle: "¿Bajaste el archivo?",
+  file1: "Quill todavía no está firmado por Apple. La línea de arriba nunca lo necesita, porque macOS no marca lo que se baja desde la Terminal. Si bajás el archivo desde la página de la versión, macOS bloquea la primera vez que lo abrís.",
+  file2: "Para abrirlo igual, ejecutalo una vez, después abrí Configuración del Sistema › Privacidad y seguridad, bajá hasta el mensaje sobre quill y hacé clic en Abrir igualmente.",
+  download: "Bajar el archivo",
+  permTitle: "Graba silencio después de actualizar", perm: "Como Quill todavía no está firmado por Apple, macOS puede tomar cada actualización como un programa nuevo y volver a pedir los permisos. Si una pista queda en silencio, el menú de Quill te avisa: desactivá y volvé a activar quill en Configuración del Sistema › Privacidad y seguridad › Grabación de pantalla y audio del sistema.",
+  rmTitle: "¿Cómo lo desinstalo?", rm: "Pegá estas dos líneas en la Terminal. Tus grabaciones quedan en tu carpeta de grabaciones.",
+  back: "Volver a Quill", github: "Ver en GitHub",
+  footer: "Quill para Mac", feedback: "Comentarios", news: "Novedades", code: "Código fuente",
+ },
+};
+
+const $ = id => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+function pickLang() {
+ const q = new URLSearchParams(location.search).get("lang");
+ const list = [q, store.get("lang"), ...(navigator.languages || [navigator.language])];
+ for (const l of list) { const k = String(l || "").slice(0, 2).toLowerCase(); if (STRINGS[k]) return k; }
+ return "en";
+}
+let lang = pickLang();
+const t = k => STRINGS[lang][k];
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+function copyCmd(button) {
+ const done = () => { button.textContent = t("copied"); setTimeout(() => { button.textContent = t("copy"); }, 2000);
+  document.dispatchEvent(new CustomEvent("quill:copied", { detail: { button: button.id } })); };
+ if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(INSTALL_CMD).then(done, () => {});
+}
+function cmdBox(id) {
+ const wrap = el("div", "cmd");
+ const pre = el("pre", null, INSTALL_CMD);
+ const b = el("button", "copy", t("copy"));
+ b.type = "button"; b.id = id;
+ b.addEventListener("click", () => copyCmd(b));
+ wrap.append(pre, b);
+ return wrap;
+}
+function drawSteps() {
+ const ol = $("steps");
+ ol.textContent = "";
+ const zip = s => s.replace(/\{zip\}/g, APP_ASSET);
+ for (const [title, detail, box] of [...t(APP_READY ? "appSteps" : "cmdSteps"), ...t("steps")]) {
+  const li = el("li");
+  li.append(el("strong", null, zip(title)), el("span", "d", zip(detail)));
+  if (box === "cmd") li.append(cmdBox("copyCmd"));
+  else if (box === "download") {
+   const a = el("a", "btn line", t("downloadZip"));
+   a.href = DOWNLOAD_URL; a.id = "downloadStep"; a.style.gridColumn = "1/-1"; a.style.marginTop = "8px";
+   li.append(a);
+  } else if (box) {
+   const shot = el("div", "shot");
+   shot.setAttribute("aria-hidden", "true");
+   const bt = el("div", "bt");
+   for (const name of box[1]) bt.append(el("span", name.endsWith("*") ? "on" : null, name.replace(/\*$/, "")));
+   shot.append(el("div", "m", box[0]), bt);
+   li.append(shot);
+  }
+  ol.append(li);
+ }
+}
+function render() {
+ document.documentElement.lang = lang;
+ document.title = t("pageTitle");
+ for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+ for (const e of document.querySelectorAll("[data-t-label]")) e.setAttribute("aria-label", t(e.dataset.tLabel));
+ for (const b of document.querySelectorAll(".lang button")) b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+ for (const id of ["home", "back"]) $(id).href = "../?lang=" + lang;
+ $("download").href = DOWNLOAD_URL;
+ $("cmdAlt").hidden = !APP_READY;
+ $("file").hidden = APP_READY;
+ $("cmdAltBox").textContent = "";
+ if (APP_READY) $("cmdAltBox").append(cmdBox("copyCmdAlt"));
+ drawSteps();
+}
+for (const b of document.querySelectorAll(".lang button")) b.addEventListener("click", () => { lang = b.dataset.lang; store.set("lang", lang); render(); });
+render();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141a33">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<script src="https://gadots.github.io/shared/sidequest.js" defer></script>
+<script src="analytics.js" defer></script>
+<title>Quill: your meetings never leave your Mac</title>
+<meta name="description" content="A free, open-source meeting recorder for Mac. It records both sides of a call and transcribes them on your own Mac: no cloud, no bot in the call.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Quill: your meetings never leave your Mac">
+<meta property="og:description" content="A free, open-source meeting recorder for Mac. It records both sides of a call and transcribes them on your own Mac: no cloud, no bot in the call.">
+<meta property="og:image" content="https://gadots.github.io/quill/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+/* Mobile first: one column under 720px. Text is 16px or more and every tap target 48px or more,
+   so it reads and taps well on a 360px phone. Same layout as Screensun's page, in Quill's colors. */
+:root{--paper:#f4f5fa;--ink:#151a2e;--dim:#4a5170;--line:#dde0ec;--card:#ffffff;--accent:#3d4fb8;--glow:#aab4ff;--night:#141a33;
+ --me:#3b6fd8;--them:#c4513a;--ok:#3fbf7f;
+ --pad:max(20px,env(safe-area-inset-left));--padr:max(20px,env(safe-area-inset-right))}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:16px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Hanken Grotesk",ui-sans-serif,system-ui,-apple-system,sans-serif;overflow-x:clip}
+a{color:var(--accent)}
+h1,h2,h3{line-height:1.08;letter-spacing:-.015em;margin:0 0 .4em}
+h2{font-size:clamp(26px,6.5vw,40px)}
+p{margin:0 0 .8em}
+section{padding:48px var(--padr) 48px var(--pad)}
+.in{max-width:1080px;margin:0 auto}
+.lang{display:flex;gap:2px;font-size:16px;font-weight:600}
+.lang button{font:inherit;color:inherit;background:none;border:0;min-height:48px;min-width:48px;padding:0 8px;border-radius:999px;cursor:pointer;opacity:.7}
+.lang button[aria-pressed=true]{opacity:1;background:rgba(255,255,255,.14)}
+.btn{font:inherit;font-weight:700;font-size:17px;border-radius:999px;padding:0 24px;min-height:52px;border:0;cursor:pointer;text-decoration:none;
+ display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.btn.main{background:var(--glow);color:#10142a}
+.btn.ghost{background:rgba(255,255,255,.1);color:#f4f5ff;border:1px solid rgba(255,255,255,.35)}
+.btn.dark{background:var(--ink);color:#f4f5ff}
+.btn.line{background:none;color:var(--ink);border:1px solid #c5cadc}
+.btn:focus-visible,.lang button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--glow);outline-offset:2px}
+footer{padding:24px var(--padr) max(24px,env(safe-area-inset-bottom)) var(--pad);border-top:1px solid var(--line);font-size:16px;color:var(--dim)}
+footer .in{display:flex;gap:4px 20px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+footer a{display:inline-flex;align-items:center;min-height:48px}
+[hidden]{display:none!important}
+
+/* Hero: the main message, centered, over a Mac desktop that records a short meeting and writes its transcript. */
+.hero{position:relative;background:radial-gradient(120% 80% at 50% 0%,#3b4a8a 0%,var(--night) 62%);color:#f4f5ff;
+ padding:0 var(--padr) 40px var(--pad);text-align:center;overflow:hidden}
+.nav{display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:1080px;margin:0 auto;
+ padding-top:max(10px,env(safe-area-inset-top));font-weight:800;font-size:18px}
+.msg{max-width:760px;margin:0 auto;padding-top:clamp(28px,7vw,64px)}
+.badge{display:inline-flex;align-items:center;gap:8px;font-size:16px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
+ color:#8fe3b5;border:1px solid rgba(143,227,181,.45);border-radius:999px;padding:4px 14px;margin-bottom:18px}
+.hero h1{font-size:clamp(36px,9.5vw,68px);margin-bottom:.3em}
+.hero h1 em{font-style:normal;color:var(--glow)}
+.hero .lead{font-size:clamp(17px,4.4vw,21px);color:#d9ddf5;max-width:42ch;margin:0 auto 22px}
+.cta{display:grid;gap:10px;justify-content:center}
+.cta .btn{width:100%}
+@media(min-width:560px){.cta{display:flex;flex-wrap:wrap}.cta .btn{width:auto}}
+.btn .gh,.btn .ico{flex:none;margin-right:10px}
+.brand{display:inline-flex;align-items:center;gap:10px}
+.brand img{width:30px;height:30px;border-radius:7px;flex:none}
+.meta{font-size:16px;color:#b9bfdf;margin:14px 0 0}
+
+/* The demo. Decoration only (hidden from screen readers): the same meeting the hub's picture shows.
+   On a phone it stacks the menu above the transcript; from 720px it is a Mac desktop, sized with the desktop itself. */
+.desk{position:relative;width:min(100%,900px);margin:clamp(28px,6vw,48px) auto 0;border-radius:14px;overflow:hidden;text-align:left;
+ background:linear-gradient(160deg,#263163,#121731);border:6px solid #0a0d1c;box-shadow:0 30px 80px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.06);font-size:1rem}
+.bar{display:flex;align-items:center;justify-content:flex-end;gap:.9em;padding:0 .9em;height:2em;background:rgba(8,10,24,.5);color:#eef0ff;font-size:.85em}
+.bar .clock{font-variant-numeric:tabular-nums;font-weight:600}
+.feather{display:inline-flex;align-items:center;justify-content:center;width:1.9em;height:1.5em;border-radius:.35em;background:rgba(255,255,255,.12)}
+.feather svg{width:1.05em;height:1.05em}
+.rec .feather{background:rgba(255,95,87,.25);color:#ff8a80}
+.stage{display:grid;gap:1em;padding:1em}
+.menu{background:rgba(32,36,58,.96);border:1px solid rgba(255,255,255,.12);border-radius:.6em;padding:.45em;color:#eef0ff;box-shadow:0 12px 30px rgba(0,0,0,.4)}
+.menu .head{padding:.35em .6em .5em;font-weight:700;color:#ff8a80;font-variant-numeric:tabular-nums}
+.menu .head.idle{color:#b9bfdf}.menu .head.work{color:var(--glow)}
+.meters{display:grid;grid-template-columns:auto 1fr;gap:.3em .6em;align-items:center;padding:0 .6em .5em;color:#b9bfdf;font-size:.85em}
+.meter{height:.45em;border-radius:1em;background:rgba(255,255,255,.12);overflow:hidden}
+.meter i{display:block;height:100%;width:0;border-radius:1em;background:var(--ok);transition:width .12s linear}
+.menu .item{display:flex;justify-content:space-between;gap:1em;padding:.35em .6em;border-radius:.35em;white-space:nowrap}
+.menu .item.on{background:#3b6fd8}
+.menu kbd{font:inherit;opacity:.65}
+.win{background:#f7f5ef;color:#1c1c1c;border-radius:.7em;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.35);min-height:15em}
+.win .top{display:flex;align-items:center;gap:.4em;padding:.55em .8em;background:#e8e5dc;color:#6b6b6b;font:.8em ui-monospace,SFMono-Regular,Menlo,monospace}
+.win .top i{width:.8em;height:.8em;border-radius:50%;background:#ff5f57}.win .top i:nth-child(2){background:#febc2e}.win .top i:nth-child(3){background:#28c840}
+.win .top span{margin-left:.6em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.win h4{margin:.9em 1.1em .5em;font-size:1.05em}
+.lines{margin:0;padding:0 1.1em 1em;list-style:none;font:.9em/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.lines li{margin:0 0 .45em;opacity:0;transform:translateY(.3em);transition:opacity .35s,transform .35s}
+.lines li.show{opacity:1;transform:none}
+.lines .t{color:#8a8a8a}.lines .me{color:var(--me);font-weight:700}.lines .them{color:var(--them);font-weight:700}
+.wait{padding:0 1.1em 1em;color:#8a8a8a;font:.9em ui-monospace,SFMono-Regular,Menlo,monospace}
+.done{display:inline-flex;align-items:center;gap:.5em;margin:0 1em 1em;padding:.4em .9em;border-radius:.6em;background:#153a2a;color:#d8ffe9;font-weight:700;font-size:.85em;
+ border:1px solid #2f8a5c;opacity:0;transition:opacity .4s}
+.done.show{opacity:1}
+.done::before{content:"";width:.55em;height:.55em;border-radius:50%;background:var(--ok)}
+@media(min-width:720px){
+ .desk{aspect-ratio:16/10;font-size:clamp(.7rem,1.55vw,.95rem)}
+ .stage{position:absolute;inset:2em 0 0 0;display:block;padding:0}
+ .menu{position:absolute;top:.4em;right:6.5em;width:19em;z-index:2}
+ .win{position:absolute;left:5%;top:24%;width:54%}
+ .done{position:absolute;left:5%;bottom:6%;margin:0}
+}
+.caption{margin:14px auto 0;font-size:16px;color:#b9bfdf}
+
+/* Below the hero: three reasons, the comparison, where to go next, questions. */
+.feats{display:grid;gap:22px;margin-top:6px}
+.feats h3{font-size:20px;margin-bottom:.25em}.feats p{font-size:16px;color:var(--dim);margin:0}
+@media(min-width:720px){.feats{grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}}
+.compare{background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.compare p{color:var(--dim);max-width:62ch}
+.scroll{overflow-x:auto;margin:18px 0 10px;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:16px}
+@media(max-width:560px){th,td{padding:10px 6px}tbody th{width:30%}}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+thead th{font-size:17px}
+thead th:nth-child(2){color:var(--accent)}
+tbody th{font-weight:600;color:var(--dim);width:34%}
+td.yes{font-weight:700}
+.small{font-size:16px;color:var(--dim)}
+.next{text-align:center}
+.next p{color:var(--dim);max-width:52ch;margin:0 auto 18px}
+.next .links{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.faq{background:var(--card);border-top:1px solid var(--line)}
+details{border-top:1px solid var(--line);padding:4px 0}
+details:last-of-type{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:700;font-size:17px;min-height:52px;display:flex;align-items:center;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";margin-left:auto;padding-left:12px;font-size:22px;color:var(--accent)}
+details[open] summary::after{content:"–"}
+details p{color:var(--dim);max-width:62ch}
+/* SideQuest Labs strip and footer, drawn by the hub's sidequest.js. These lines keep their space and show the plain links before it loads. */
+sidequest-strip,sidequest-footer{display:block;background:#101113}
+sidequest-strip{min-height:49px}
+sidequest-strip>a,sidequest-footer>a{display:block;max-width:1080px;margin:0 auto;padding:12px var(--padr) 12px var(--pad);color:#f1efe9;font-size:16px;line-height:25px}
+</style>
+</head>
+<body>
+<sidequest-strip><a href="https://gadots.github.io/">A SideQuest Labs project</a></sidequest-strip>
+<header class="hero" id="top">
+ <div class="nav"><span class="brand"><img src="icon.png" width="30" height="30" alt="">Quill</span><div class="lang" role="group" data-t-label="language"><button type="button" data-lang="es">ES</button><button type="button" data-lang="en">EN</button></div></div>
+ <div class="msg">
+  <p class="badge" data-t="badge"></p>
+  <h1><span data-t="title1"></span> <em data-t="title2"></em></h1>
+  <p class="lead" data-t="lead"></p>
+  <div class="cta">
+   <a class="btn main" id="mainCta" href="install/"><svg class="ico" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M5 5.5h14a1 1 0 0 1 1 1V16H4V6.5a1 1 0 0 1 1-1z"/><path fill="currentColor" d="M1.5 17.5h21v.5a1.5 1.5 0 0 1-1.5 1.5H3A1.5 1.5 0 0 1 1.5 18z"/></svg><span data-t="install"></span></a>
+   <a class="btn ghost" id="githubCta" href="https://github.com/gadots/quill"><svg class="gh" viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span data-t="github"></span></a>
+  </div>
+  <p class="meta" data-t="meta"></p>
+ </div>
+ <div class="desk" id="desk" aria-hidden="true">
+  <div class="bar" id="bar"><span class="feather"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 4.8a6 6 0 0 0-8.5 0L5 11.5V19h7.5l6.7-6.7a6 6 0 0 0 1-7.5z"/><path d="M16 8 2 22"/><path d="M17.5 15H9"/></svg></span><span id="deskDate"></span><span class="clock" id="deskClock">10:42</span></div>
+  <div class="stage">
+   <div class="menu">
+    <div class="head" id="menuHead"></div>
+    <div class="meters" id="meters"><span data-t="you"></span><span class="meter"><i id="mMe"></i></span><span data-t="them"></span><span class="meter"><i id="mThem"></i></span></div>
+    <div class="item" id="menuStop"><span id="menuAction"></span><kbd>⌘R</kbd></div>
+    <div class="item"><span data-t="openFolder"></span><kbd>⌘O</kbd></div>
+   </div>
+   <div class="win">
+    <div class="top"><i></i><i></i><i></i><span>~/Recordings/2026.12.29-1000/transcript.md</span></div>
+    <h4>2026.12.29-1000</h4>
+    <p class="wait" id="wait"></p>
+    <ol class="lines" id="lines"></ol>
+   </div>
+   <div class="done" id="done" data-t="uploaded"></div>
+  </div>
+ </div>
+ <p class="caption" data-t="caption"></p>
+</header>
+
+<main>
+<section><div class="in">
+ <div class="feats">
+  <div><h3 data-t="f1t"></h3><p data-t="f1"></p></div>
+  <div><h3 data-t="f2t"></h3><p data-t="f2"></p></div>
+  <div><h3 data-t="f3t"></h3><p data-t="f3"></p></div>
+ </div>
+</div></section>
+
+<section class="compare" id="compare"><div class="in">
+ <h2 data-t="cmpTitle"></h2>
+ <p data-t="cmpText"></p>
+ <div class="scroll">
+  <table>
+   <thead><tr><th scope="col"></th><th scope="col">Quill</th><th scope="col">Granola</th></tr></thead>
+   <tbody>
+    <tr><th scope="row" data-t="r1"></th><td data-t="r1q"></td><td data-t="r1g"></td></tr>
+    <tr><th scope="row" data-t="r2"></th><td class="yes" data-t="r2q"></td><td data-t="r2g"></td></tr>
+    <tr><th scope="row" data-t="r3"></th><td class="yes" data-t="r3q"></td><td data-t="r3g"></td></tr>
+    <tr><th scope="row" data-t="r4"></th><td class="yes" data-t="r4q"></td><td data-t="r4g"></td></tr>
+    <tr><th scope="row" data-t="r5"></th><td data-t="r5q"></td><td class="yes" data-t="r5g"></td></tr>
+    <tr><th scope="row" data-t="r6"></th><td data-t="r6q"></td><td data-t="r6g"></td></tr>
+    <tr><th scope="row" data-t="r7"></th><td data-t="r7q"></td><td data-t="r7g"></td></tr>
+   </tbody>
+  </table>
+ </div>
+ <p class="small"><span data-t="cmpSource"></span> <a href="https://www.granola.ai/blog/local-first-ai-notetaker-vs-cloud" data-t="cmpSourceLink"></a></p>
+</div></section>
+
+<section class="next"><div class="in">
+ <h2 data-t="nextTitle"></h2>
+ <p data-t="nextText"></p>
+ <div class="links"><a class="btn dark" href="install/" id="installLink" data-t="installLink"></a><a class="btn line" id="githubCta2" href="https://github.com/gadots/quill" data-t="github"></a></div>
+</div></section>
+
+<section class="faq"><div class="in">
+ <h2 data-t="faqTitle"></h2>
+ <details id="privacy"><summary data-t="q1"></summary><p data-t="a1"></p></details>
+ <details id="consent"><summary data-t="q2"></summary><p data-t="a2"></p></details>
+ <details><summary data-t="q3"></summary><p data-t="a3"></p></details>
+ <details><summary data-t="q4"></summary><p data-t="a4"></p></details>
+ <details><summary data-t="q5"></summary><p data-t="a5"></p></details>
+ <details><summary data-t="q6"></summary><p data-t="a6"></p></details>
+</div></section>
+</main>
+
+<footer><div class="in"><span data-t="footer"></span><span><a href="install/" id="installFoot" data-t="installShort"></a> · <a href="https://github.com/gadots/quill/issues/new" data-t="feedback"></a> · <a href="https://github.com/gadots/quill/releases" data-t="news"></a> · <a href="#privacy" id="privacyLink" data-t="privacy"></a> · <a href="https://github.com/gadots/quill" id="githubFoot" data-t="code"></a></span></div></footer>
+<sidequest-footer project="Quill"><a href="https://gadots.github.io/">More projects at SideQuest Labs</a></sidequest-footer>
+
+<script>
+{
+const REPO_URL = "https://github.com/gadots/quill";
+
+const STRINGS = {
+ en: {
+  pageTitle: "Quill: your meetings never leave your Mac",
+  language: "Language",
+  badge: "Runs on your Mac",
+  title1: "Your meetings", title2: "never leave your Mac.",
+  lead: "Quill records both sides of a call from your menu bar and transcribes it on your own Mac. No cloud, no bot joining the call, nothing shared with anyone.",
+  install: "Install on your Mac", github: "See it on GitHub",
+  meta: "Free and open source · macOS 15 or later · Apple silicon and Intel",
+  date: "Tue 29 Dec",
+  recording: "● recording", transcribing: "Transcribing on this Mac…", ready: "Transcript ready",
+  stop: "Stop recording", start: "Start recording", openFolder: "Open recordings folder",
+  you: "you", them: "them", listening: "Recording both sides…",
+  lines: [
+   ["00:04", "me", "Okay, I think everyone's here. Let's start with the launch."],
+   ["00:09", "them", "Sure. The build is ready, we only need the final copy for the page."],
+   ["00:16", "me", "I can send it today. Anything else blocking us?"],
+   ["00:21", "them", "Just the screenshots. Friday works for us."],
+   ["00:27", "me", "Great, Friday it is."],
+  ],
+  uploaded: "Transcribed on this Mac · 0 bytes uploaded",
+  caption: "A meeting, from the menu bar to its transcript",
+  f1t: "Nothing leaves your Mac", f1: "Recording and transcription run on your own machine. There's no account and no server: the audio and the transcript are files in your Recordings folder.",
+  f2t: "No bot in the call", f2: "Quill records your microphone and what your Mac plays, so it works with Zoom, Meet, Teams or any other app, and nobody sees an extra guest.",
+  f3t: "You and them, apart", f3: "Your side and the other side are recorded as two tracks, so the transcript knows who said what. Spanish, English and 23 more European languages, detected on their own.",
+  cmpTitle: "Quill and Granola",
+  cmpText: "Neither one sends a bot into your call. The difference is where your meeting goes after that.",
+  r1: "A bot joins the call", r1q: "No", r1g: "No",
+  r2: "Where the audio is transcribed", r2q: "On your Mac", r2g: "In Granola's cloud, which then deletes the audio",
+  r3: "Where transcripts are kept", r3q: "Files on your Mac", r3g: "Granola's servers, in the US",
+  r4: "Works offline", r4q: "Yes, after a one-time model download", r4g: "No, it needs internet to make notes",
+  r5: "AI summaries and chat", r5q: "Not yet", r5g: "Yes",
+  r6: "Price", r6q: "Free and open source", r6g: "Free plan, paid plans from $14 per user a month",
+  r7: "Runs on", r7q: "Mac", r7g: "Mac, Windows, iPhone and Android",
+  cmpSource: "Granola's details are from its own site, December 2026:",
+  cmpSourceLink: "where Granola runs",
+  nextTitle: "Ready for your next meeting",
+  nextText: "Installing takes about two minutes and one line in Terminal.",
+  installLink: "See how to install it", installShort: "Install",
+  faqTitle: "Questions",
+  q1: "Does anything go to the internet?", a1: "Only the transcription model, about 600 MB, downloaded once the first time Quill transcribes. Your audio and transcripts never leave your Mac, and the app collects no usage data. This page counts visits and clicks on its buttons with PostHog, without cookies and without knowing who you are.",
+  q2: "Do I need to tell people I'm recording?", a2: "Yes. Laws on recording calls differ by country and state, and many require everyone on the call to agree. Quill doesn't announce itself to the other side, so telling them is up to you.",
+  q3: "Which languages does it understand?", a3: "The default model understands 25 European languages, including Spanish and English, and detects the language by itself, so there's nothing to set per meeting.",
+  q4: "What do I get after a meeting?", a4: "A folder per meeting in your Recordings folder, with your track, their track and a transcript with timestamps and who spoke, ready to read or paste anywhere. Summaries aren't built in yet.",
+  q5: "What if my AirPods disconnect or the Mac sleeps?", a5: "Quill notices within a few seconds, picks up on the new device and keeps recording. If it ever quits mid-meeting, what it already recorded is kept and transcribed the next time it starts.",
+  q6: "Is there a Windows or iPhone version?", a6: "No, Quill is Mac only, for macOS 15 or later.",
+  footer: "Quill for Mac", feedback: "Feedback", news: "What's new", privacy: "Privacy", code: "Source code",
+ },
+ es: {
+  pageTitle: "Quill: tus reuniones nunca salen de tu Mac",
+  language: "Idioma",
+  badge: "Corre en tu Mac",
+  title1: "Tus reuniones", title2: "nunca salen de tu Mac.",
+  lead: "Quill graba los dos lados de una llamada desde la barra de menú y la transcribe en tu propia Mac. Sin nube, sin bots en la llamada, sin compartir nada con nadie.",
+  install: "Instalar en tu Mac", github: "Ver en GitHub",
+  meta: "Gratis y de código abierto · macOS 15 o posterior · Apple silicon e Intel",
+  date: "mar 29 dic",
+  recording: "● grabando", transcribing: "Transcribiendo en esta Mac…", ready: "Transcripción lista",
+  stop: "Detener grabación", start: "Empezar a grabar", openFolder: "Abrir carpeta de grabaciones",
+  you: "vos", them: "ellos", listening: "Grabando los dos lados…",
+  lines: [
+   ["00:04", "me", "Bueno, creo que ya estamos todos. Arranquemos con el lanzamiento."],
+   ["00:09", "them", "Dale. La versión está lista, solo falta el texto final de la página."],
+   ["00:16", "me", "Lo mando hoy. ¿Hay algo más que nos frene?"],
+   ["00:21", "them", "Solo las capturas. El viernes nos viene bien."],
+   ["00:27", "me", "Genial, entonces el viernes."],
+  ],
+  uploaded: "Transcripto en esta Mac · 0 bytes subidos",
+  caption: "Una reunión, de la barra de menú a su transcripción",
+  f1t: "Nada sale de tu Mac", f1: "La grabación y la transcripción corren en tu propia máquina. No hay cuenta ni servidor: el audio y la transcripción son archivos en tu carpeta de grabaciones.",
+  f2t: "Sin bots en la llamada", f2: "Quill graba tu micrófono y lo que suena en tu Mac, así que funciona con Zoom, Meet, Teams o cualquier otra app, y nadie ve un invitado de más.",
+  f3t: "Vos y ellos, por separado", f3: "Tu lado y el otro lado se graban en dos pistas, así la transcripción sabe quién dijo qué. Español, inglés y 23 idiomas europeos más, que detecta solo.",
+  cmpTitle: "Quill y Granola",
+  cmpText: "Ninguno de los dos mete un bot en tu llamada. La diferencia es adónde va tu reunión después.",
+  r1: "Entra un bot a la llamada", r1q: "No", r1g: "No",
+  r2: "Dónde se transcribe el audio", r2q: "En tu Mac", r2g: "En la nube de Granola, que después borra el audio",
+  r3: "Dónde quedan las transcripciones", r3q: "Archivos en tu Mac", r3g: "Servidores de Granola, en Estados Unidos",
+  r4: "Funciona sin internet", r4q: "Sí, después de bajar el modelo una vez", r4g: "No, necesita internet para armar las notas",
+  r5: "Resúmenes y chat con IA", r5q: "Todavía no", r5g: "Sí",
+  r6: "Precio", r6q: "Gratis y de código abierto", r6g: "Plan gratis, planes pagos desde US$14 por usuario por mes",
+  r7: "Funciona en", r7q: "Mac", r7g: "Mac, Windows, iPhone y Android",
+  cmpSource: "Los datos de Granola son de su propio sitio, diciembre de 2026:",
+  cmpSourceLink: "dónde corre Granola",
+  nextTitle: "Lista para tu próxima reunión",
+  nextText: "Instalarla lleva unos dos minutos y una línea en la Terminal.",
+  installLink: "Ver cómo instalarla", installShort: "Instalar",
+  faqTitle: "Preguntas",
+  q1: "¿Se manda algo a internet?", a1: "Solo se baja el modelo de transcripción, unos 600 MB, una vez, la primera vez que Quill transcribe. Tu audio y tus transcripciones nunca salen de tu Mac, y la app no junta datos de uso. Esta página cuenta visitas y clics en sus botones con PostHog, sin cookies y sin saber quién sos.",
+  q2: "¿Tengo que avisar que estoy grabando?", a2: "Sí. Las leyes sobre grabar llamadas cambian según el país y la provincia o el estado, y muchas piden que todos en la llamada estén de acuerdo. Quill no se anuncia al otro lado, así que avisar depende de vos.",
+  q3: "¿Qué idiomas entiende?", a3: "El modelo que viene por defecto entiende 25 idiomas europeos, entre ellos español e inglés, y detecta el idioma solo, así que no hay nada que configurar en cada reunión.",
+  q4: "¿Qué me queda después de una reunión?", a4: "Una carpeta por reunión en tu carpeta de grabaciones, con tu pista, la pista de ellos y una transcripción con horarios y quién habló, lista para leer o pegar donde quieras. Todavía no hace resúmenes.",
+  q5: "¿Y si se desconectan los AirPods o la Mac se duerme?", a5: "Quill se da cuenta en unos segundos, sigue con el dispositivo nuevo y no deja de grabar. Si alguna vez se cierra en medio de una reunión, lo que ya grabó queda guardado y se transcribe la próxima vez que arranca.",
+  q6: "¿Hay versión para Windows o iPhone?", a6: "No, Quill es solo para Mac, con macOS 15 o posterior.",
+  footer: "Quill para Mac", feedback: "Comentarios", news: "Novedades", privacy: "Privacidad", code: "Código fuente",
+ },
+};
+
+const $ = id => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+// ?lang= first, then the visitor's own choice, then the browser's languages; English when nothing matches.
+function pickLang() {
+ const q = new URLSearchParams(location.search).get("lang");
+ const list = [q, store.get("lang"), ...(navigator.languages || [navigator.language])];
+ for (const l of list) { const k = String(l || "").slice(0, 2).toLowerCase(); if (STRINGS[k]) return k; }
+ return "en";
+}
+let lang = pickLang();
+const t = k => STRINGS[lang][k];
+function renderText() {
+ document.documentElement.lang = lang;
+ document.title = t("pageTitle");
+ for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
+ for (const el of document.querySelectorAll("[data-t-label]")) el.setAttribute("aria-label", t(el.dataset.tLabel));
+ for (const b of document.querySelectorAll(".lang button")) b.setAttribute("aria-pressed", String(b.dataset.lang === lang));
+}
+for (const b of document.querySelectorAll(".lang button")) b.addEventListener("click", () => { lang = b.dataset.lang; store.set("lang", lang); render(); });
+$("privacyLink").addEventListener("click", () => { $("privacy").open = true; });
+
+// The demo: about 6 seconds of recording with both level meters moving, a click on Stop recording,
+// a moment of transcribing, then the transcript appears line by line and the "0 bytes uploaded" note.
+// Then it starts again. With reduced motion it shows the finished transcript and stays still.
+// ?still=1 does the same, for screenshots of the finished demo.
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches || new URLSearchParams(location.search).has("still");
+const REC_MS = 6000, STOP_MS = 900, WORK_MS = 1600, LINE_MS = 650, HOLD_MS = 6000;
+const pad = n => String(n).padStart(2, "0");
+let phase = "rec", phaseStart = null, visible = true, timer = null;
+
+function drawLines(n) {
+ const ol = $("lines");
+ const lines = t("lines");
+ if (ol.children.length !== lines.length || ol.dataset.lang !== lang) {
+  ol.textContent = "";
+  ol.dataset.lang = lang;
+  for (const [time, who, text] of lines) {
+   const li = document.createElement("li");
+   const tt = document.createElement("span"); tt.className = "t"; tt.textContent = "[" + time + "] ";
+   const ww = document.createElement("span"); ww.className = who; ww.textContent = who + ": ";
+   li.append(tt, ww, document.createTextNode(text));
+   ol.append(li);
+  }
+ }
+ [...ol.children].forEach((li, i) => li.classList.toggle("show", i < n));
+}
+function draw(now) {
+ const k = phaseStart === null ? 0 : now - phaseStart;
+ const rec = phase === "rec" || phase === "stop";
+ $("bar").classList.toggle("rec", rec);
+ $("meters").hidden = !rec;
+ $("menuStop").classList.toggle("on", phase === "stop");
+ $("menuAction").textContent = rec ? t("stop") : t("start");
+ const head = $("menuHead");
+ head.className = "head" + (phase === "work" ? " work" : phase === "text" ? " idle" : "");
+ if (rec) head.textContent = t("recording") + " · 42:" + pad(Math.min(59, 11 + Math.floor((phase === "stop" ? REC_MS : k) / 1000)));
+ else head.textContent = phase === "work" ? t("transcribing") : t("ready");
+ $("wait").hidden = !(rec || phase === "work");
+ $("wait").textContent = rec ? t("listening") : t("transcribing");
+ drawLines(phase === "text" ? Math.min(t("lines").length, 1 + Math.floor(k / LINE_MS)) : 0);
+ $("done").classList.toggle("show", phase === "text" && k > t("lines").length * LINE_MS);
+ if (phase === "rec") {
+  // Two voices taking turns: one meter speaks while the other stays low.
+  const turn = Math.floor(k / 1500) % 2;
+  const wave = a => Math.round(18 + 62 * Math.abs(Math.sin(k / (a * 90))));
+  $("mMe").style.width = (turn ? 8 : wave(1.3)) + "%";
+  $("mThem").style.width = (turn ? wave(1.7) : 6) + "%";
+ }
+}
+function step(now) {
+ if (!visible) { timer = requestAnimationFrame(step); return; }
+ if (phaseStart === null) phaseStart = now;
+ const k = now - phaseStart;
+ const next = { rec: [REC_MS, "stop"], stop: [STOP_MS, "work"], work: [WORK_MS, "text"], text: [t("lines").length * LINE_MS + HOLD_MS, "rec"] }[phase];
+ if (k >= next[0]) { phase = next[1]; phaseStart = now; }
+ draw(now);
+ timer = requestAnimationFrame(step);
+}
+function render() {
+ renderText();
+ $("deskDate").textContent = t("date");
+ for (const id of ["mainCta", "installLink", "installFoot"]) $(id).href = "install/?lang=" + lang;
+ if (reduceMotion) { phase = "text"; phaseStart = -1e9; draw(0); }
+ else draw(performance.now());
+}
+// The demo stops once the hero scrolls out of view, to spare the phone's battery.
+if ("IntersectionObserver" in window) {
+ new IntersectionObserver(es => { for (const e of es) { visible = e.isIntersecting; if (visible) phaseStart = null; } }, { threshold: 0.05 }).observe($("desk"));
+}
+render();
+if (!reduceMotion) timer = requestAnimationFrame(step);
+}
+</script>
+</body>
+</html>
