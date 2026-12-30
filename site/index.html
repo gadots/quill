@@ -84,7 +84,7 @@ footer a{display:inline-flex;align-items:center;min-height:48px}
 .meters{display:grid;grid-template-columns:auto 1fr;gap:.3em .6em;align-items:center;padding:0 .6em .5em;color:#b9bfdf;font-size:.85em}
 .meter{height:.45em;border-radius:1em;background:rgba(255,255,255,.12);overflow:hidden}
 .meter i{display:block;height:100%;width:0;border-radius:1em;background:var(--ok);transition:width .12s linear}
-.menu .item{display:flex;justify-content:space-between;padding:.35em .6em;border-radius:.35em}
+.menu .item{display:flex;justify-content:space-between;gap:1em;padding:.35em .6em;border-radius:.35em;white-space:nowrap}
 .menu .item.on{background:#3b6fd8}
 .menu kbd{font:inherit;opacity:.65}
 .win{background:#f7f5ef;color:#1c1c1c;border-radius:.7em;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.35);min-height:15em}
@@ -104,8 +104,8 @@ footer a{display:inline-flex;align-items:center;min-height:48px}
 @media(min-width:720px){
  .desk{aspect-ratio:16/10;font-size:clamp(.7rem,1.55vw,.95rem)}
  .stage{position:absolute;inset:2em 0 0 0;display:block;padding:0}
- .menu{position:absolute;top:.4em;right:7.5em;width:17em}
- .win{position:absolute;left:5%;top:20%;width:58%}
+ .menu{position:absolute;top:.4em;right:6.5em;width:19em;z-index:2}
+ .win{position:absolute;left:5%;top:24%;width:54%}
  .done{position:absolute;left:5%;bottom:6%;margin:0}
 }
 .caption{margin:14px auto 0;font-size:16px;color:#b9bfdf}
