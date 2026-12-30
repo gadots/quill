@@ -17,6 +17,13 @@ swift build -c release      # what gets installed
 swift test                  # QuillCore only — see below
 ```
 
+Releases: `.github/workflows/release.yml` builds a universal (arm64 +
+x86_64), ad hoc signed binary when a release is published and attaches
+`quill-macos.tar.gz` + `.sha256`; `scripts/install` downloads those exact
+names, so keep them. Steps in `docs/releasing.md`. Sessions can't create
+GitHub releases; a person clicks Publish. `quill --version` comes from
+`Sources/quill/Version.swift`, stamped by the workflow.
+
 Requires macOS 15+ and Xcode 16+ (`swift-tools-version:6.0`, Swift 6 language
 mode). CI runs `swift build` + `swift test` and the integration checks on a `macos-15-intel` runner
 (`.github/workflows/ci.yml`).

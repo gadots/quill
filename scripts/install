@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Install quill on this Mac.
+#
+#   curl -fsSL https://raw.githubusercontent.com/gadots/quill/master/scripts/install | bash
+#
+# Downloads the latest release (one universal binary for Apple Silicon and
+# Intel), checks its SHA-256, and puts it in /usr/local/bin/quill. Run it
+# again to update. A download made with curl carries no quarantine flag, so
+# macOS opens it without the Gatekeeper prompt an unsigned app gets from a
+# browser download.
+#
+# Options:
+#   --version vX.Y.Z    install that release instead of the latest
+#   --launch-at-login   also register quill to start at login
+#   --prefix DIR        install into DIR (default /usr/local/bin)
+#   --from-source       build from this clone instead of downloading
+#                       (needs Xcode 16+; run from a clone of the repo)
+#   --archive FILE      install from a quill-macos.tar.gz already on disk
+#                       (what the release workflow uses to test this script)
+set -euo pipefail
+
+REPO="gadots/quill"
+ASSET="quill-macos.tar.gz"
+LABEL="com.digimata.quill"
+MIN_MACOS=15
+
+prefix="/usr/local/bin"
+version="latest"
+from_source=0
+archive=""
+launch=0
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version) version="${2:?--version needs a tag, e.g. v0.1.0}"; shift 2 ;;
+    --prefix) prefix="${2:?--prefix needs a directory}"; shift 2 ;;
+    --from-source) from_source=1; shift ;;
+    --archive) archive="${2:?--archive needs a file}"; shift 2 ;;
+    --launch-at-login) launch=1; shift ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown option: $1 (try --help)" ;;
+  esac
+done
+
+[ "$(uname -s)" = "Darwin" ] || die "quill runs on macOS only."
+os=$(sw_vers -productVersion)
+[ "${os%%.*}" -ge "$MIN_MACOS" ] || die "quill needs macOS $MIN_MACOS or later (this Mac has $os)."
+case "$version" in
+  latest|v[0-9]*) ;;
+  *) die "release tags look like v0.1.0 (lowercase v); got '$version'." ;;
+esac
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if [ "$from_source" = 1 ]; then
+  src="${BASH_SOURCE[0]:-}"
+  [ -n "$src" ] && [ -f "$src" ] || die "--from-source needs a clone: git clone https://github.com/$REPO && quill/scripts/install --from-source"
+  root=$(cd "$(dirname "$src")/.." && pwd)
+  command -v swift >/dev/null || die "swift not found; install Xcode 16 or later."
+  say "Building quill from $root (release) ..."
+  swift build -c release --package-path "$root"
+  cp "$(swift build -c release --package-path "$root" --show-bin-path)/quill" "$tmp/quill"
+  # The linker already signs ad hoc; sign again with quill's identifier so
+  # TCC lists it as quill. No Apple Developer ID, so no notarization.
+  codesign --force --sign - --identifier "$LABEL" "$tmp/quill"
+else
+  if [ -z "$archive" ]; then
+    if [ "$version" = "latest" ]; then
+      base="https://github.com/$REPO/releases/latest/download"
+    else
+      base="https://github.com/$REPO/releases/download/$version"
+    fi
+    say "Downloading quill ($version) ..."
+    curl -fsSL --retry 3 -o "$tmp/$ASSET" "$base/$ASSET" \
+      || die "couldn't download $base/$ASSET. Check the tag on https://github.com/$REPO/releases."
+    curl -fsSL --retry 3 -o "$tmp/$ASSET.sha256" "$base/$ASSET.sha256" \
+      || die "couldn't download the checksum for $ASSET."
+  else
+    [ -f "$archive" ] || die "no such file: $archive"
+    cp "$archive" "$tmp/$ASSET"
+    if [ -f "$archive.sha256" ]; then cp "$archive.sha256" "$tmp/$ASSET.sha256"; fi
+  fi
+  if [ -f "$tmp/$ASSET.sha256" ]; then
+    (cd "$tmp" && shasum -a 256 -c "$ASSET.sha256" >/dev/null) \
+      || die "checksum mismatch for $ASSET; nothing was installed."
+  elif [ -z "$archive" ]; then
+    die "no checksum for $ASSET; nothing was installed."
+  fi
+  tar -xzf "$tmp/$ASSET" -C "$tmp" quill
+fi
+
+"$tmp/quill" --version >/dev/null 2>&1 || die "the downloaded binary doesn't run on this Mac."
+new_version=$("$tmp/quill" --version)
+
+# Write to the prefix directly if we can, otherwise with sudo (/usr/local/bin
+# is usually root-owned on a Mac without Homebrew there).
+run() { if [ -w "$prefix" ] || { [ ! -e "$prefix" ] && [ -w "$(dirname "$prefix")" ]; }; then "$@"; else sudo "$@"; fi; }
+if [ ! -d "$prefix" ]; then
+  say "Creating $prefix (may ask for your password) ..."
+  run mkdir -p "$prefix"
+fi
+[ -w "$prefix" ] || say "Installing into $prefix needs admin rights; sudo may ask for your password."
+run install -m 0755 "$tmp/quill" "$prefix/quill"
+# Harmless if absent; a browser-downloaded archive would carry it.
+run xattr -d com.apple.quarantine "$prefix/quill" 2>/dev/null || true
+
+say "✓ quill $new_version installed at $prefix/quill"
+
+# An agent already running the old binary: restart it on the new one.
+if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+  launchctl kickstart -k "gui/$(id -u)/$LABEL" >/dev/null 2>&1 \
+    && say "✓ restarted the running quill (launch at login)"
+fi
+
+if [ "$launch" = 1 ]; then
+  "$prefix/quill" install --launch-at-login
+fi
+
+case ":$PATH:" in
+  *":$prefix:"*) cmd="quill" ;;
+  *) cmd="$prefix/quill"; say "note: $prefix is not on your PATH." ;;
+esac
+
+cat <<NEXT
+
+Next:
+  $cmd
+      start it (look for the feather in the menu bar)
+  $cmd install --launch-at-login
+      or start it at every login
+  $cmd doctor
+      check microphone, system audio and the transcription model
+
+The first recording asks for Microphone and System Audio Recording access.
+After an update macOS may ask again: quill isn't signed with an Apple
+Developer ID, so each version is a new app to macOS.
+NEXT

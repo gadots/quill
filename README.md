@@ -12,17 +12,59 @@ Swift binary, menu-bar tray, no app bundle.
 
 ## Install
 
+One line in Terminal:
+
 ```sh
-cd quill
-swift build -c release
-sudo cp .build/release/quill /usr/local/bin/quill
-quill install --launch-at-login   # optional — runs in the background on login
+curl -fsSL https://raw.githubusercontent.com/gadots/quill/master/scripts/install | bash
 ```
+
+It downloads the latest [release](https://github.com/gadots/quill/releases)
+(one binary for Apple Silicon and Intel), checks its SHA-256 and installs it
+at `/usr/local/bin/quill`, asking for your password if that folder needs it.
+Run the same line again to update. Add `-s -- --launch-at-login` after
+`bash` to also start quill at every login, or run
+`quill install --launch-at-login` later.
 
 **Requires:** macOS 15+ (Core Audio process taps for system audio — no
 virtual device, no kernel extension). Apple Silicon recommended for
 transcription speed. Intel Macs transcribe with the default `parakeet-v3`
 only; `parakeet-v2` crashes Core ML there and is refused (see Gotchas).
+
+### Not signed by Apple
+
+quill has no Apple Developer ID, so it is signed ad hoc and not notarized.
+That matters in two places:
+
+- **Downloaded with a browser** instead of the line above, macOS blocks the
+  first run ("Apple could not verify…"). Either clear the flag in Terminal,
+  `xattr -d com.apple.quarantine /path/to/quill`, or run it once, then open
+  System Settings → Privacy & Security, scroll to the message about quill and
+  click **Open Anyway**. The install script never needs this: a download made
+  with `curl` isn't flagged.
+- **After an update**, macOS sees a new program and may ask again for
+  Microphone and System Audio Recording. If a track records silence after
+  updating (quill's silent-track alert says so), turn quill off and on again
+  in System Settings → Privacy & Security → Screen & System Audio Recording.
+
+### From source
+
+```sh
+git clone https://github.com/gadots/quill
+quill/scripts/install --from-source   # needs Xcode 16+
+```
+
+Or by hand: `swift build -c release`, then copy `.build/release/quill` to
+`/usr/local/bin/quill`.
+
+### Uninstall
+
+```sh
+quill install --uninstall      # remove the launch-at-login agent, if any
+sudo rm /usr/local/bin/quill
+```
+
+Recordings stay in `~/Recordings`, the config in `~/.config/quill`, and the
+models in `~/Library/Application Support/FluidAudio`.
 
 ## How to use
 
@@ -138,6 +180,7 @@ Optional, at `~/.config/quill/config.json`:
 quill                        # run the menu-bar daemon (^C to quit)
 quill run --out <dir>        # custom recordings root (default ~/Recordings)
 quill doctor                 # check permissions, recordings folder, models
+quill --version
 quill install --launch-at-login
 quill install --uninstall
 ```

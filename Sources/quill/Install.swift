@@ -101,24 +101,41 @@ struct Install: ParsableCommand {
     }
 
     private func resolveBinaryPath() throws -> String {
-        // /usr/local/bin/quill is the canonical install path. Honor a real
-        // location if running from elsewhere (e.g. dev).
+        // /usr/local/bin/quill is the canonical install path (scripts/install
+        // puts it there). Honor a real location if running from elsewhere
+        // (a dev build, a custom --prefix, Homebrew).
         let candidate = "/usr/local/bin/quill"
         if FileManager.default.isExecutableFile(atPath: candidate) {
             return candidate
         }
-        // Fall back to the running executable's resolved path.
         let argv0 = CommandLine.arguments.first ?? "quill"
         if argv0.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: argv0) {
-            FileHandle.standardError.write(Data(
-                "note: /usr/local/bin/quill not found; using \(argv0)\n".utf8
-            ))
+            noteFallback(argv0)
             return argv0
+        }
+        // Run by name from PATH ("quill install ..."): argv[0] is just
+        // "quill". Use the PATH entry, not the symlink's target, so a
+        // Homebrew upgrade (which moves the target) keeps the agent working.
+        if !argv0.contains("/"),
+           let path = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in path.split(separator: ":") where dir.hasPrefix("/") {
+                let full = "\(dir)/\(argv0)"
+                if FileManager.default.isExecutableFile(atPath: full) {
+                    noteFallback(full)
+                    return full
+                }
+            }
         }
         FileHandle.standardError.write(Data(
             "couldn't locate the quill binary. install it to /usr/local/bin/quill first.\n".utf8
         ))
         throw ExitCode(1)
+    }
+
+    private func noteFallback(_ path: String) {
+        FileHandle.standardError.write(Data(
+            "note: /usr/local/bin/quill not found; using \(path)\n".utf8
+        ))
     }
 
     private func uid() -> uid_t { getuid() }

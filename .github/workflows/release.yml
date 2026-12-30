@@ -1,0 +1,199 @@
+name: release
+
+# Builds the downloadable quill and attaches it to a GitHub release (#28).
+#
+# Publishing a release on the web (Releases > Draft a new release, tag like
+# v0.1.0 on master) starts this. It builds one universal binary (Apple
+# Silicon + Intel), signs it ad hoc (there is no Apple Developer ID, so it
+# is not notarized), checks it starts, and uploads quill-macos.tar.gz and
+# its .sha256 to that release. scripts/install downloads exactly those two
+# files from releases/latest/download, so the names must not change.
+# Steps for whoever publishes: docs/releasing.md.
+#
+# On a PR that touches packaging, or by hand (Actions > release > Run
+# workflow), it builds and checks the same files and keeps them as a run
+# artifact, without touching any release.
+# GitHub's Mac pools are often short; ci-retry.yml re-runs a job dropped
+# without a runner, for this workflow too.
+
+on:
+  release:
+    types: [published]
+  # A PR that touches packaging builds and checks the files too, so a
+  # broken release is caught before anyone publishes one.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/install
+      - Package.swift
+      - Package.resolved
+      - Sources/quill/Info.plist
+      - Sources/quill/Version.swift
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner image. Intel is the default because the arm64 pool is usually out of capacity; either builds both architectures."
+        type: choice
+        default: macos-15-intel
+        options: [macos-15-intel, macos-15, macos-26]
+
+permissions:
+  contents: write   # upload the files to the release
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: package (universal binary)
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 60
+    env:
+      ASSET: quill-macos.tar.gz
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # A tag must look like v0.1.0. Screensun's "V1.0.1" (capital V) went
+      # out without its download; fail loudly here instead.
+      - name: Version
+        id: version
+        run: |
+          if [ -n "$TAG" ]; then
+            if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+              echo "::error::Release tag '$TAG' is not like v0.1.0 (lowercase v, three numbers). Delete the release and its tag, then publish again with a tag like v0.1.0."
+              exit 1
+            fi
+            version="${TAG#v}"
+          else
+            version="0.0.0-dev+${GITHUB_SHA:0:7}"
+          fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "Building quill $version"
+
+      - name: Show toolchain and machine
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          swift --version
+
+      # The version lives in two places: `quill --version` and the embedded
+      # Info.plist that TCC and Finder read.
+      - name: Stamp version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sed -i '' "s/\"dev\" \/\/ release-version/\"$VERSION\" \/\/ release-version/" Sources/quill/Version.swift
+          grep -q "\"$VERSION\" // release-version" Sources/quill/Version.swift \
+            || { echo "::error::couldn't stamp Sources/quill/Version.swift"; exit 1; }
+          plist_version="${VERSION%%[-+]*}"
+          plutil -replace CFBundleShortVersionString -string "$plist_version" Sources/quill/Info.plist
+          plutil -replace CFBundleVersion -string "$plist_version" Sources/quill/Info.plist
+          plutil -lint Sources/quill/Info.plist
+
+      # One build per architecture, then lipo. A single --triple keeps
+      # SwiftPM's own build system, the one CI uses, so the -sectcreate
+      # Info.plist flag in Package.swift resolves the same way. No cache: a
+      # release is built clean.
+      - name: Build arm64 and x86_64
+        run: |
+          mkdir -p dist
+          for arch in arm64 x86_64; do
+            triple="$arch-apple-macosx15.0"
+            swift build -c release --triple "$triple"
+            cp "$(swift build -c release --triple "$triple" --show-bin-path)/quill" "dist/quill-$arch"
+          done
+          lipo -create dist/quill-arm64 dist/quill-x86_64 -output dist/quill
+          lipo -info dist/quill
+
+      # Ad hoc, with quill's identifier so Privacy & Security lists it as
+      # quill. No hardened runtime: that would need audio-input entitlements,
+      # and without notarization it buys nothing.
+      - name: Sign (ad hoc)
+        run: |
+          codesign --force --sign - --identifier com.digimata.quill dist/quill
+          codesign --verify --strict --verbose=2 dist/quill
+          codesign -dv dist/quill 2>&1 | grep -E "Identifier|Format|Signature"
+
+      - name: Check the binary
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          fail=0
+          check() { if eval "$2"; then echo "✓ $1"; else echo "::error::$1"; fail=1; fi; }
+          archs=$(lipo -archs dist/quill)
+          check "universal: arm64 and x86_64 ($archs)" "[[ \"$archs\" == *arm64* && \"$archs\" == *x86_64* ]]"
+          check "Info.plist embedded in __TEXT,__info_plist" "otool -s __TEXT __info_plist dist/quill | grep -q 'Contents of'"
+          check "quill --version says $VERSION" "[ \"\$(dist/quill --version)\" = \"$VERSION\" ]"
+          check "quill --help runs" "dist/quill --help >/dev/null"
+          check "needs nothing outside the system" "! otool -L dist/quill | tail -n +2 | grep -v -E '^\s+(/usr/lib/|/System/)'"
+          dist/quill doctor || true
+          # The menu-bar daemon must start and quit cleanly on ^C, as
+          # the LaunchAgent will run it.
+          set +e
+          dist/quill run --out "$RUNNER_TEMP/rec" >"$RUNNER_TEMP/run.log" 2>&1 &
+          pid=$!
+          sleep 8
+          if kill -0 "$pid" 2>/dev/null; then
+            kill -INT "$pid"; wait "$pid"; code=$?
+          else
+            wait "$pid"; code="exited early ($?)"
+          fi
+          set -e
+          cat "$RUNNER_TEMP/run.log"
+          check "quill run starts and exits 0 on SIGINT" "[ \"$code\" = 0 ]"
+          exit $fail
+
+      - name: Package
+        run: |
+          mkdir -p pkg
+          cp dist/quill LICENSE pkg/
+          tar -czf "$ASSET" -C pkg quill LICENSE
+          shasum -a 256 "$ASSET" >"$ASSET.sha256"
+          cat "$ASSET.sha256"
+          tar -tzvf "$ASSET"
+
+      # The install script, end to end, from the archive just built.
+      - name: "scripts/install: installs from the archive"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          scripts/install --archive "$ASSET" --prefix "$RUNNER_TEMP/bin"
+          [ "$("$RUNNER_TEMP/bin/quill" --version)" = "$VERSION" ]
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quill-macos-${{ steps.version.outputs.version }}
+          path: |
+            ${{ env.ASSET }}
+            ${{ env.ASSET }}.sha256
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: ${{ github.event_name == 'release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+
+      # What a user runs, against the release itself.
+      - name: "scripts/install: installs this release from GitHub"
+        if: ${{ github.event_name == 'release' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          scripts/install --version "$TAG" --prefix "$RUNNER_TEMP/bin-release"
+          [ "$("$RUNNER_TEMP/bin-release/quill" --version)" = "$VERSION" ]
+
+      - name: Summary
+        if: always()
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            echo "## quill $VERSION"
+            echo
+            if [ -f "$ASSET.sha256" ]; then echo '```'; cat "$ASSET.sha256"; echo '```'; fi
+            if [ -n "$TAG" ]; then echo "Attached to release $TAG."; else echo "Manual run: files kept as a run artifact, no release touched."; fi
+          } >>"$GITHUB_STEP_SUMMARY"

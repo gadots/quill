@@ -3,7 +3,9 @@ name: ci-retry
 # Runs after every ci run, on Linux (plentiful and free), from the default
 # branch's copy of this file — so it never executes code from a PR.
 # Re-runs ci when GitHub dropped the macOS job without giving it a runner, and
-# posts the result as one sticky comment on the PR. See
+# posts the result as one sticky comment on the PR. Also re-runs a dropped
+# release build (release.yml), so a published release still gets its
+# download; that one posts nothing. See
 # .github/scripts/ci-retry.sh.
 #
 # workflow_dispatch with a run id is for checking the logic by hand; it's a
@@ -11,7 +13,7 @@ name: ci-retry
 
 on:
   workflow_run:
-    workflows: [ci]
+    workflows: [ci, release]
     types: [completed]
   workflow_dispatch:
     inputs:
