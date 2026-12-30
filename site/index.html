@@ -350,8 +350,9 @@ $("privacyLink").addEventListener("click", () => { $("privacy").open = true; });
 // The demo: about 6 seconds of recording with both level meters moving, a click on Stop recording,
 // a moment of transcribing, then the transcript appears line by line and the "0 bytes uploaded" note.
 // Then it starts again. With reduced motion it shows the finished transcript and stays still.
-const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const REC_MS = 6000, STOP_MS = 900, WORK_MS = 1600, LINE_MS = 650, HOLD_MS = 4000;
+// ?still=1 does the same, for screenshots of the finished demo.
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches || new URLSearchParams(location.search).has("still");
+const REC_MS = 6000, STOP_MS = 900, WORK_MS = 1600, LINE_MS = 650, HOLD_MS = 6000;
 const pad = n => String(n).padStart(2, "0");
 let phase = "rec", phaseStart = null, visible = true, timer = null;
 
