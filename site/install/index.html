@@ -112,12 +112,12 @@ sudo rm /usr/local/bin/quill</pre></div></details>
 <script>
 {
 // Two ways in, from #28. Today: the one-line Terminal script (scripts/install), with --launch-at-login so the feather
-// is in the menu bar right away and after every login. Next (#28, 0.2.0): Quill.app in a zip on the release page,
+// is in the menu bar right away and after every login. Next (#28, 0.2.0): Quill.app as Quill-macos.zip on the release page (#58),
 // dragged to Applications and approved once in Privacy & Security, like Screensun. Set APP_READY to true once a
 // release carries that zip (check APP_ASSET is its name): the app steps come first and Terminal becomes the
 // alternative. Until then the guide only describes what the newest release has.
 const APP_READY = false;
-const APP_ASSET = "Quill.zip";
+const APP_ASSET = "Quill-macos.zip";
 const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/gadots/quill/master/scripts/install | bash -s -- --launch-at-login";
 const DOWNLOAD_URL = "https://github.com/gadots/quill/releases/latest";
 
@@ -134,7 +134,7 @@ const STRINGS = {
    ["Download {zip}", "On the release page, click {zip} under Assets. Safari unzips it for you. In other browsers, double-click the zip. Then drag Quill to your Applications folder.", "download"],
    ["Open it once", "Double-click Quill. macOS says it can't check the app. Click Done.", ["Apple cannot check “Quill” for malicious software.", ["Move to Trash", "Done*"]]],
    ["Allow it", "Open System Settings › Privacy & Security, scroll down to Security and click Open Anyway. Confirm with your password or Touch ID.", ["“Quill” was blocked to protect your Mac.", ["Open Anyway*"]]],
-   ["Open it again", "Click Open when macOS asks once more. From then on it opens like any app.", ["Open “Quill”?", ["Cancel", "Open*"]]],
+   ["Open it again", "Click Open when macOS asks once more. From then on it opens like any app. To start it at every login, click the feather and choose Open at Login.", ["Open “Quill”?", ["Cancel", "Open*"]]],
   ],
   cmdSteps: [
    ["Open Terminal", "Press Command and Space, type Terminal and press Return."],
@@ -170,7 +170,7 @@ const STRINGS = {
    ["Bajá {zip}", "En la página de la versión, hacé clic en {zip}, debajo de Assets. Safari lo descomprime solo. En otros navegadores, hacé doble clic en el zip. Después arrastrá Quill a la carpeta Aplicaciones.", "download"],
    ["Abrila una vez", "Hacé doble clic en Quill. macOS avisa que no puede revisar la app. Hacé clic en Listo.", ["Apple no puede comprobar si hay software malicioso en “Quill”.", ["Mover a la papelera", "Listo*"]]],
    ["Permitila", "Abrí Configuración del Sistema › Privacidad y seguridad, bajá hasta Seguridad y hacé clic en Abrir igualmente. Confirmá con tu contraseña o Touch ID.", ["Se bloqueó “Quill” para proteger tu Mac.", ["Abrir igualmente*"]]],
-   ["Abrila de nuevo", "Hacé clic en Abrir cuando macOS pregunte otra vez. A partir de ahí se abre como cualquier app.", ["¿Abrir “Quill”?", ["Cancelar", "Abrir*"]]],
+   ["Abrila de nuevo", "Hacé clic en Abrir cuando macOS pregunte otra vez. A partir de ahí se abre como cualquier app. Para que arranque cada vez que iniciás sesión, hacé clic en la pluma y elegí Open at Login.", ["¿Abrir “Quill”?", ["Cancelar", "Abrir*"]]],
   ],
   cmdSteps: [
    ["Abrí la Terminal", "Apretá Comando y la barra espaciadora, escribí Terminal y apretá Enter."],
