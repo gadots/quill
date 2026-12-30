@@ -66,6 +66,15 @@ That matters in two places:
   updating (quill's silent-track alert says so), turn quill off and on again
   in System Settings → Privacy & Security → Screen & System Audio Recording.
 
+### With Homebrew
+
+```sh
+brew tap gadots/quill https://github.com/gadots/quill
+brew install gadots/quill/quill
+```
+
+`brew upgrade` picks up new versions once the formula is updated for them.
+
 ### From source
 
 ```sh
