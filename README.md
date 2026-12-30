@@ -8,7 +8,7 @@ stop, quill transcribes both on-device and writes a speaker-tagged transcript.
 Nothing ever leaves the machine.
 
 Named for the feather. Sibling of [parrot](https://github.com/digimata/parrot), same skeleton: single
-Swift binary, menu-bar tray, no app bundle.
+Swift binary, menu-bar tray (and a Quill.app wrapper for downloads).
 
 ## Install
 
