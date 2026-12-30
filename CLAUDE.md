@@ -7,7 +7,8 @@ Guidance for Claude Code sessions working in this repository.
 A fully local macOS meeting recorder and transcriber. One menu-bar click records
 the mic and all system audio as two separate tracks; on stop, both are
 transcribed on-device and merged into a speaker-tagged transcript. Nothing leaves
-the machine. Single Swift binary, no `.app` bundle, no dock icon.
+the machine. One Swift binary, no dock icon; releases also wrap it in
+Quill.app for people who don't use Terminal.
 
 ## Build and test
 
@@ -18,9 +19,12 @@ swift test                  # QuillCore only — see below
 ```
 
 Releases: `.github/workflows/release.yml` builds a universal (arm64 +
-x86_64), ad hoc signed binary when a release is published and attaches
-`quill-macos.tar.gz` + `.sha256`; `scripts/install` downloads those exact
-names, so keep them. Steps in `docs/releasing.md`. Sessions can't create
+x86_64), ad hoc signed binary and wraps it in Quill.app (LSUIElement, same
+identifier) when a release is published, and attaches `Quill-macos.zip`,
+`quill-macos.tar.gz` + `.sha256`; the README and `scripts/install` link to
+those exact names, so keep them. In the bundle, `UI/LoginItem.swift` offers
+Open at Login through `SMAppService.mainApp`; the bare binary keeps the
+LaunchAgent (`quill install`). Steps in `docs/releasing.md`. Sessions can't create
 GitHub releases; a person clicks Publish. `quill --version` comes from
 `Sources/quill/Version.swift`, stamped by the workflow.
 

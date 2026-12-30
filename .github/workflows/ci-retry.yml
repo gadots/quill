@@ -31,10 +31,15 @@ permissions:
   issues: write
   contents: write       # commit comment on master
 
-# One evaluator per commit at a time, so two of them never re-run the same
-# job at once. Queued, not cancelled: the later one re-checks the run.
+# One evaluator per workflow and commit at a time, so two of them never
+# re-run the same job at once. Queued, not cancelled: the later one
+# re-checks the run.
+# The workflow name is in the group because a release tag points at a
+# master commit: with the commit alone, the release build's evaluator queued
+# behind master's ci evaluator and was cancelled by the next one queued
+# (v0.1.0, 30 Dec), so the dropped release build was never re-run.
 concurrency:
-  group: ci-retry-${{ github.event.workflow_run.head_sha || inputs.run_id }}
+  group: ci-retry-${{ github.event.workflow_run.name || 'manual' }}-${{ github.event.workflow_run.head_sha || inputs.run_id }}
   cancel-in-progress: false
 
 jobs:

@@ -5,9 +5,11 @@ name: release
 # Publishing a release on the web (Releases > Draft a new release, tag like
 # v0.1.0 on master) starts this. It builds one universal binary (Apple
 # Silicon + Intel), signs it ad hoc (there is no Apple Developer ID, so it
-# is not notarized), checks it starts, and uploads quill-macos.tar.gz and
-# its .sha256 to that release. scripts/install downloads exactly those two
-# files from releases/latest/download, so the names must not change.
+# is not notarized), checks it starts, and uploads three files to that
+# release: Quill-macos.zip (Quill.app, to drag to Applications) and, for
+# the Terminal install, quill-macos.tar.gz and its .sha256. The README and
+# scripts/install link to these names under releases/latest/download, so
+# they must not change.
 # Steps for whoever publishes: docs/releasing.md.
 #
 # On a PR that touches packaging, or by hand (Actions > release > Run
@@ -29,6 +31,7 @@ on:
       - Package.resolved
       - Sources/quill/Info.plist
       - Sources/quill/Version.swift
+      - .github/hub/icon.webp
   workflow_dispatch:
     inputs:
       runner:
@@ -51,6 +54,7 @@ jobs:
     timeout-minutes: 60
     env:
       ASSET: quill-macos.tar.gz
+      APP_ZIP: Quill-macos.zip
       TAG: ${{ github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@v4
@@ -146,6 +150,73 @@ jobs:
           check "quill run starts and exits 0 on SIGINT" "[ \"$code\" = 0 ]"
           exit $fail
 
+      # Quill.app: the same binary in a bundle, so it can be dragged to
+      # Applications and opened with a double click. LSUIElement keeps it out
+      # of the Dock, as the bare binary's .accessory policy does. Its
+      # Info.plist is the embedded one plus the bundle keys, so the
+      # permission texts and the identifier stay the same.
+      - name: Build Quill.app
+        run: |
+          app=dist/Quill.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp dist/quill "$app/Contents/MacOS/quill"
+          plist="$app/Contents/Info.plist"
+          cp Sources/quill/Info.plist "$plist"
+          plutil -replace CFBundleExecutable -string quill "$plist"
+          plutil -replace CFBundleName -string Quill "$plist"
+          plutil -replace CFBundleDisplayName -string Quill "$plist"
+          plutil -replace CFBundlePackageType -string APPL "$plist"
+          plutil -replace CFBundleInfoDictionaryVersion -string 6.0 "$plist"
+          plutil -replace LSUIElement -bool true "$plist"
+          plutil -replace LSMinimumSystemVersion -string 15.0 "$plist"
+          plutil -replace NSHighResolutionCapable -bool true "$plist"
+          # The icon from the project hub, as an .icns. Optional: a bundle
+          # without one still works, with the generic app icon.
+          set +e
+          icon_ok=0
+          if sips -s format png .github/hub/icon.webp --out "$RUNNER_TEMP/icon.png" >/dev/null; then
+            set_dir="$RUNNER_TEMP/AppIcon.iconset"; mkdir -p "$set_dir"
+            for size in 16 32 128 256 512; do
+              sips -z $size $size "$RUNNER_TEMP/icon.png" --out "$set_dir/icon_${size}x${size}.png" >/dev/null
+              double=$((size * 2))
+              sips -z $double $double "$RUNNER_TEMP/icon.png" --out "$set_dir/icon_${size}x${size}@2x.png" >/dev/null
+            done
+            iconutil -c icns "$set_dir" -o "$app/Contents/Resources/AppIcon.icns" && icon_ok=1
+          fi
+          set -e
+          if [ "$icon_ok" = 1 ]; then
+            plutil -replace CFBundleIconFile -string AppIcon "$plist"
+          else
+            echo "::warning::couldn't make the app icon; Quill.app uses the generic icon"
+          fi
+          plutil -lint "$plist"
+          codesign --force --sign - --identifier com.digimata.quill "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          cat "$plist"
+
+      # Opened the way Finder opens it: LaunchServices, not the binary.
+      - name: Check Quill.app opens
+        run: |
+          fail=0
+          check() { if eval "$2"; then echo "✓ $1"; else echo "::error::$1"; fail=1; fi; }
+          ditto -c -k --keepParent dist/Quill.app "$APP_ZIP"
+          rm -rf "$RUNNER_TEMP/apptest"; mkdir -p "$RUNNER_TEMP/apptest"
+          ditto -x -k "$APP_ZIP" "$RUNNER_TEMP/apptest"
+          app="$RUNNER_TEMP/apptest/Quill.app"
+          check "zip unpacks to a valid, signed Quill.app" "codesign --verify --deep --strict '$app'"
+          check "bundle id is com.digimata.quill" "[ \"\$(defaults read '$app/Contents/Info' CFBundleIdentifier)\" = com.digimata.quill ]"
+          check "stays out of the Dock (LSUIElement)" "[ \"\$(defaults read '$app/Contents/Info' LSUIElement)\" = 1 ]"
+          open "$app"
+          sleep 10
+          pid=$(pgrep -f "$app/Contents/MacOS/quill" | head -n1)
+          check "open Quill.app starts quill" "[ -n '$pid' ]"
+          if [ -n "$pid" ]; then
+            kill -INT "$pid"
+            for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+            check "quits on SIGINT" "! kill -0 $pid 2>/dev/null"
+          fi
+          exit $fail
+
       - name: Package
         run: |
           mkdir -p pkg
@@ -169,13 +240,14 @@ jobs:
           path: |
             ${{ env.ASSET }}
             ${{ env.ASSET }}.sha256
+            ${{ env.APP_ZIP }}
           if-no-files-found: error
 
       - name: Attach to the release
         if: ${{ github.event_name == 'release' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" "$APP_ZIP" "$ASSET" "$ASSET.sha256" --clobber --repo "$GITHUB_REPOSITORY"
 
       # What a user runs, against the release itself.
       - name: "scripts/install: installs this release from GitHub"

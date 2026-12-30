@@ -18,6 +18,8 @@ final class MenuBarController {
     private let captureLabel: NSMenuItem
     private let transcriptionLabel: NSMenuItem
     private let toggleItem: NSMenuItem
+    /// Only in Quill.app (#28); the bare binary has no bundle to register.
+    private var loginItem: NSMenuItem?
     private let menu: NSMenu
     /// Problem rows sit above the state label and are rebuilt wholesale, so
     /// they're tracked separately from the fixed items.
@@ -77,6 +79,18 @@ final class MenuBarController {
             keyEquivalent: "o"
         )
         menu.addItem(openFolder)
+
+        if LoginItem.isAvailable {
+            let login = NSMenuItem(
+                title: "Open at Login",
+                action: #selector(loginItemClicked),
+                keyEquivalent: ""
+            )
+            login.target = self
+            login.state = LoginItem.isEnabled ? .on : .off
+            menu.addItem(login)
+            loginItem = login
+        }
 
         menu.addItem(.separator())
 
@@ -242,6 +256,11 @@ final class MenuBarController {
     @objc private func silenceFixClicked() {
         guard let silenceSettingsURL else { return }
         NSWorkspace.shared.open(silenceSettingsURL)
+    }
+
+    @objc private func loginItemClicked(_ sender: NSMenuItem) {
+        LoginItem.set(sender.state != .on)
+        sender.state = LoginItem.isEnabled ? .on : .off
     }
 
     @objc private func toggleClicked() { onToggle?() }

@@ -3,9 +3,9 @@ import Foundation
 
 /// Manage quill's LaunchAgent so the daemon starts at login.
 ///
-/// We deliberately do NOT use SMAppService.mainApp here — that requires a full
-/// .app bundle. Since quill ships as a single binary in /usr/local/bin, a
-/// plain LaunchAgent plist is the simpler, more honest mechanism.
+/// For the bare binary in /usr/local/bin, which has no bundle for
+/// SMAppService.mainApp to register: a plain LaunchAgent plist. Quill.app
+/// uses SMAppService instead, from its menu (`UI/LoginItem.swift`).
 struct Install: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "Install or remove the launch-at-login LaunchAgent."
