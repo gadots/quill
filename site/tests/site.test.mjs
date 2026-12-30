@@ -64,6 +64,9 @@ test("the install steps on the page are the real ones", () => {
   // The drag-to-Applications steps wait for a release that carries the app (#28, 0.2.0).
   assert.equal(typeof constOf(pages.install, "APP_READY"), "boolean");
   assert.match(constOf(pages.install, "APP_ASSET"), /\.zip$/);
+  // The zip the guide names is the one the README and release.yml ship (#28).
+  assert.ok(readme.includes("releases/latest/download/" + constOf(pages.install, "APP_ASSET")), "README links the same zip");
+  assert.ok(read(".github/workflows/release.yml").includes(constOf(pages.install, "APP_ASSET")), "release.yml attaches it");
   // Requirements and the model size match the README.
   assert.match(readme, /macOS 15\+/);
   for (const S of [STRINGS.en.meta, GUIDE.en.needs]) assert.match(S, /macOS 15 or later/);
