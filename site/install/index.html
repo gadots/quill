@@ -52,7 +52,7 @@ footer a{display:inline-flex;align-items:center;min-height:48px}
 .steps .d{grid-column:2;color:var(--dim)}
 .steps .d code,.why code{font:16px ui-monospace,SFMono-Regular,Menlo,monospace;background:#eceef6;border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
 .cmd{grid-column:1/-1;margin-top:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;background:#10142a;color:#e8ebff;border-radius:10px;overflow:hidden}
-.cmd pre{margin:0;padding:14px;overflow-x:auto;font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-all}
+.cmd pre{margin:0;padding:14px;overflow-x:auto;font:16px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .copy{font:inherit;font-weight:700;font-size:16px;border:0;background:var(--glow);color:#10142a;min-height:48px;min-width:96px;padding:0 16px;cursor:pointer}
 .shot{grid-column:1/-1;margin-top:8px;background:#ececec;border-radius:10px;padding:12px;font:16px/1.35 -apple-system,system-ui,sans-serif;color:#333}
 .shot .m{font-weight:700;margin-bottom:8px}
@@ -184,7 +184,7 @@ const STRINGS = {
   ],
   copy: "Copiar", copied: "Copiado",
   downloadZip: "Abrir la página de la versión",
-  moreTitle: "Bueno saber",
+  moreTitle: "Para tener en cuenta",
   cmdTitle: "¿Preferís la Terminal?", cmdText: "Pegá esta línea en la Terminal. Baja la versión más nueva de Quill, la verifica, la instala y la hace arrancar cada vez que iniciás sesión.",
   updTitle: "¿Cómo lo actualizo?", upd: "Pegá la misma línea en la Terminal otra vez. Instala la versión más nueva y reinicia Quill.",
   fileTitle: "¿Bajaste el archivo?",
