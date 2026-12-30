@@ -12,7 +12,25 @@ Swift binary, menu-bar tray, no app bundle.
 
 ## Install
 
-One line in Terminal:
+### The Mac app
+
+1. Download [Quill-macos.zip](https://github.com/gadots/quill/releases/latest/download/Quill-macos.zip)
+   from the latest release. Safari unzips it to **Quill.app**.
+2. Drag **Quill.app** to **Applications** and open it. The feather appears in
+   the menu bar; there's no Dock icon and no window.
+3. The first time, macOS says it can't check the app, because quill isn't
+   signed by Apple (see below). Open System Settings → Privacy & Security,
+   scroll down to the message about Quill and click **Open Anyway**, then
+   open Quill again.
+4. To start it at every login, click the feather → **Open at Login**.
+
+To update, download the new zip and replace Quill.app in Applications. The
+command line is inside the app if you want it:
+`/Applications/Quill.app/Contents/MacOS/quill doctor`.
+
+### In Terminal
+
+One line:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/gadots/quill/master/scripts/install | bash
@@ -35,12 +53,12 @@ only; `parakeet-v2` crashes Core ML there and is refused (see Gotchas).
 quill has no Apple Developer ID, so it is signed ad hoc and not notarized.
 That matters in two places:
 
-- **Downloaded with a browser** instead of the line above, macOS blocks the
-  first run ("Apple could not verify…"). Either clear the flag in Terminal,
-  `xattr -d com.apple.quarantine /path/to/quill`, or run it once, then open
-  System Settings → Privacy & Security, scroll to the message about quill and
-  click **Open Anyway**. The install script never needs this: a download made
-  with `curl` isn't flagged.
+- **Downloaded with a browser** (Quill.app, or the binary), macOS blocks the
+  first open ("Apple could not verify…"). Open System Settings → Privacy &
+  Security, scroll to the message about Quill and click **Open Anyway**, or
+  clear the flag in Terminal: `xattr -dr com.apple.quarantine
+  /Applications/Quill.app`. The Terminal install never needs this: a download
+  made with `curl` isn't flagged.
 - **After an update**, macOS sees a new program and may ask again for
   Microphone and System Audio Recording. If a track records silence after
   updating (quill's silent-track alert says so), turn quill off and on again
@@ -58,10 +76,16 @@ Or by hand: `swift build -c release`, then copy `.build/release/quill` to
 
 ### Uninstall
 
+The app: turn off **Open at Login** in its menu, quit it, and move Quill.app
+to the Trash. The Terminal install:
+
 ```sh
 quill install --uninstall      # remove the launch-at-login agent, if any
 sudo rm /usr/local/bin/quill
 ```
+
+Use one of the two, not both: each can start at login, and two quills would
+record twice.
 
 Recordings stay in `~/Recordings`, the config in `~/.config/quill`, and the
 models in `~/Library/Application Support/FluidAudio`.

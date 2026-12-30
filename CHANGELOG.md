@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+### Added
+- **Quill.app.** Each release now also carries `Quill-macos.zip`: download
+  it, drag Quill.app to Applications and open it, no Terminal needed. It runs
+  in the menu bar only, like before. Not signed by Apple, so the first open
+  needs **Open Anyway** in Privacy & Security; the README shows where. (#28)
+- **Open at Login** in the menu when quill runs as Quill.app, registered as a
+  normal Mac login item (System Settings → General → Login Items). (#28)
+
 ## 0.1.0
 
 First downloadable release.

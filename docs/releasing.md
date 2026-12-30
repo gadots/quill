@@ -1,9 +1,10 @@
 # Releasing quill
 
 A release is one click on GitHub. Everything else is automatic:
-`.github/workflows/release.yml` builds the universal binary, checks it,
-and attaches `quill-macos.tar.gz` and `quill-macos.tar.gz.sha256` to the
-release. `scripts/install` downloads those two files.
+`.github/workflows/release.yml` builds the universal binary and Quill.app,
+checks both, and attaches `Quill-macos.zip` (the app),
+`quill-macos.tar.gz` and `quill-macos.tar.gz.sha256` to the release. The
+README links to the zip and `scripts/install` downloads the other two.
 
 ## Before
 
@@ -35,7 +36,7 @@ Don't upload any file by hand: the workflow attaches them.
 - Actions → **release** shows the build. It usually takes 15–25 minutes,
   longer if GitHub has no Mac free; `ci-retry` re-runs a dropped build by
   itself, for up to about two and a half hours.
-- When it's green, the release lists `quill-macos.tar.gz` and its `.sha256`,
+- When it's green, the release lists `Quill-macos.zip`, `quill-macos.tar.gz` and its `.sha256`,
   and the workflow has already installed it once from GitHub with
   `scripts/install` to prove the download works.
 - If the tag was wrong (capital `V`, missing number), the workflow fails on
