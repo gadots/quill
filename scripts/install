@@ -128,9 +128,12 @@ esac
 cat <<NEXT
 
 Next:
-  $cmd                              start it (look for the feather in the menu bar)
-  $cmd install --launch-at-login    start it at every login instead
-  $cmd doctor                       check microphone, system audio and the model
+  $cmd
+      start it (look for the feather in the menu bar)
+  $cmd install --launch-at-login
+      or start it at every login
+  $cmd doctor
+      check microphone, system audio and the transcription model
 
 The first recording asks for Microphone and System Audio Recording access.
 After an update macOS may ask again: quill isn't signed with an Apple
