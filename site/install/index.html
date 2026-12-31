@@ -93,6 +93,7 @@ sidequest-strip>a,sidequest-footer>a{display:block;max-width:1080px;margin:0 aut
 <section class="extra"><div class="in">
  <h2 data-t="moreTitle"></h2>
  <details id="cmdAlt" hidden><summary data-t="cmdTitle"></summary><p class="why" data-t="cmdText"></p><div id="cmdAltBox"></div></details>
+ <details id="brewAlt"><summary data-t="brewTitle"></summary><p class="why" data-t="brewText"></p><div id="brewBox"></div></details>
  <details><summary data-t="updTitle"></summary><p class="why" data-t="upd"></p></details>
  <details id="file"><summary data-t="fileTitle"></summary><p class="why" data-t="file1"></p><p class="why" data-t="file2"></p>
   <div class="links"><a class="btn line" id="download" href="https://github.com/gadots/quill/releases/latest" data-t="download"></a></div></details>
@@ -120,6 +121,8 @@ const APP_READY = true;
 const APP_ASSET = "Quill-macos.zip";
 const INSTALL_CMD = "curl -fsSL https://raw.githubusercontent.com/gadots/quill/master/scripts/install | bash -s -- --launch-at-login";
 const DOWNLOAD_URL = "https://github.com/gadots/quill/releases/latest";
+// The Homebrew formula from #28 (Formula/quill.rb, the same two lines as the README).
+const BREW_CMD = "brew tap gadots/quill https://github.com/gadots/quill\nbrew install gadots/quill/quill";
 
 // Each step: [title, detail, optional box]. The box is "cmd" for the install line, or a macOS dialog:
 // [message, [buttons]], with * marking the button to click.
@@ -150,7 +153,8 @@ const STRINGS = {
   downloadZip: "Open the release page",
   moreTitle: "Good to know",
   cmdTitle: "Prefer Terminal?", cmdText: "Paste this line in Terminal instead. It downloads the newest Quill, checks it, installs it and starts it at every login.",
-  updTitle: "How do I update it?", upd: "Paste the same line in Terminal again. It installs the newest version and restarts Quill.",
+  updTitle: "How do I update it?", upd: "If you installed the app, download the new Quill-macos.zip from the release page and replace Quill in your Applications folder. If you used Terminal, paste the same line again. With Homebrew, run brew upgrade.",
+  brewTitle: "Prefer Homebrew?", brewText: "Paste these two lines in Terminal. Then run quill to see the feather, or quill install --launch-at-login to start it at every login.",
   fileTitle: "Downloaded the file instead?",
   file1: "Quill isn't signed by Apple yet. The line above never needs this, because macOS doesn't flag a download made from Terminal. If you download the file from the release page, macOS blocks the first run.",
   file2: "To open it anyway, run it once, then open System Settings › Privacy & Security, scroll down to the message about quill and click Open Anyway.",
@@ -186,7 +190,8 @@ const STRINGS = {
   downloadZip: "Abrir la página de la versión",
   moreTitle: "Para tener en cuenta",
   cmdTitle: "¿Preferís la Terminal?", cmdText: "Pegá esta línea en la Terminal. Baja la versión más nueva de Quill, la verifica, la instala y la hace arrancar cada vez que iniciás sesión.",
-  updTitle: "¿Cómo lo actualizo?", upd: "Pegá la misma línea en la Terminal otra vez. Instala la versión más nueva y reinicia Quill.",
+  updTitle: "¿Cómo lo actualizo?", upd: "Si instalaste la app, bajá el nuevo Quill-macos.zip desde la página de la versión y reemplazá Quill en tu carpeta Aplicaciones. Si usaste la Terminal, pegá la misma línea otra vez. Con Homebrew, ejecutá brew upgrade.",
+  brewTitle: "¿Preferís Homebrew?", brewText: "Pegá estas dos líneas en la Terminal. Después ejecutá quill para ver la pluma, o quill install --launch-at-login para que arranque cada vez que iniciás sesión.",
   fileTitle: "¿Bajaste el archivo?",
   file1: "Quill todavía no está firmado por Apple. La línea de arriba nunca lo necesita, porque macOS no marca lo que se baja desde la Terminal. Si bajás el archivo desde la página de la versión, macOS bloquea la primera vez que lo abrís.",
   file2: "Para abrirlo igual, ejecutalo una vez, después abrí Configuración del Sistema › Privacidad y seguridad, bajá hasta el mensaje sobre quill y hacé clic en Abrir igualmente.",
@@ -210,17 +215,17 @@ let lang = pickLang();
 const t = k => STRINGS[lang][k];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-function copyCmd(button) {
+function copyCmd(button, text) {
  const done = () => { button.textContent = t("copied"); setTimeout(() => { button.textContent = t("copy"); }, 2000);
   document.dispatchEvent(new CustomEvent("quill:copied", { detail: { button: button.id } })); };
- if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(INSTALL_CMD).then(done, () => {});
+ if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => {});
 }
-function cmdBox(id) {
+function cmdBox(id, text = INSTALL_CMD) {
  const wrap = el("div", "cmd");
- const pre = el("pre", null, INSTALL_CMD);
+ const pre = el("pre", null, text);
  const b = el("button", "copy", t("copy"));
  b.type = "button"; b.id = id;
- b.addEventListener("click", () => copyCmd(b));
+ b.addEventListener("click", () => copyCmd(b, text));
  wrap.append(pre, b);
  return wrap;
 }
@@ -259,6 +264,8 @@ function render() {
  $("file").hidden = APP_READY;
  $("cmdAltBox").textContent = "";
  if (APP_READY) $("cmdAltBox").append(cmdBox("copyCmdAlt"));
+ $("brewBox").textContent = "";
+ $("brewBox").append(cmdBox("copyBrew", BREW_CMD));
  drawSteps();
 }
 for (const b of document.querySelectorAll(".lang button")) b.addEventListener("click", () => { lang = b.dataset.lang; store.set("lang", lang); render(); });
