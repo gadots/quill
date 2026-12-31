@@ -67,6 +67,14 @@ test("the install steps on the page are the real ones", () => {
   // The zip the guide names is the one the README and release.yml ship (#28).
   assert.ok(readme.includes("releases/latest/download/" + constOf(pages.install, "APP_ASSET")), "README links the same zip");
   assert.ok(read(".github/workflows/release.yml").includes(constOf(pages.install, "APP_ASSET")), "release.yml attaches it");
+  // Homebrew: the same two lines as the README and the formula (#28).
+  const brew = constOf(pages.install, "BREW_CMD");
+  for (const line of brew.split("\n")) { assert.ok(readme.includes(line), line); assert.ok(read("Formula/quill.rb").includes(line), line); }
+  // Updating names each way in: the app's zip, the Terminal line, brew upgrade.
+  for (const lang of ["en", "es"]) {
+    assert.ok(GUIDE[lang].upd.includes(constOf(pages.install, "APP_ASSET")), `${lang} update names the zip`);
+    assert.match(GUIDE[lang].upd, /brew upgrade/);
+  }
   // Requirements and the model size match the README.
   assert.match(readme, /macOS 15\+/);
   for (const S of [STRINGS.en.meta, GUIDE.en.needs]) assert.match(S, /macOS 15 or later/);
